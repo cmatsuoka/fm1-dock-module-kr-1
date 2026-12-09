@@ -1,0 +1,13 @@
+Asset sources for the KR-1 module.
+
+kr.svg
+  The KR logo from the sibling kr79 web UI (MIT), public/assets/kr.svg.
+  Rasterized at build time to RGB565 by ../tools/gen_assets.py.
+
+note-straight.png, note-swung.png
+  Generated from Noto Music by ../tools/make_note_icons.py. The icons use
+  the quarter-note glyph (a black notehead and stem) and draw the beams
+  separately, so their edges are parallel. The swung pair is a dotted
+  eighth and a sixteenth: one beam across both stems and a short second
+  beam on the sixteenth side; the dot is U+1D16D. Only these bitmaps are
+  shipped; the font is not.
