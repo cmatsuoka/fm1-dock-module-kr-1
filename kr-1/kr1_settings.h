@@ -1,0 +1,50 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* KR-1's host settings record: the user state that survives a module switch
+ * and a power cycle. Everything here is a small integer, so the record stays
+ * well inside the host's 240-byte limit. The running state is deliberately
+ * not stored: the module always comes back stopped.
+ */
+#ifndef KR1_SETTINGS_H
+#define KR1_SETTINGS_H
+
+#include <stdint.h>
+
+#include "krypton.h"
+
+#define KR1_SETTINGS_MAGIC 0x314b524bu          /* "KRK1" in the record's bytes */
+#define KR1_SETTINGS_VERSION 1u
+
+#define KR1_DEFAULT_RHYTHM KRYPTON_RHYTHM_ROCK_1
+#define KR1_DEFAULT_TEMPO 120u
+#define KR1_DEFAULT_SWING_PCT 34u
+#define KR1_DEFAULT_SWING_MODE KRYPTON_SWING_ONLY
+#define KR1_DEFAULT_MASTER_PCT 80u
+#define KR1_DEFAULT_GROUP_VOLUME_PCT 100u
+#define KR1_DEFAULT_GROUP_PAN_PCT 50u
+
+typedef struct kr1_settings {
+    uint32_t magic;
+    uint16_t version;
+    uint16_t rhythm;                            /* KRYPTON_RHYTHM(group, variation) */
+    uint16_t tempo_bpm;
+    uint16_t tempo_frac_q16;
+    uint8_t swing_pct;
+    uint8_t swing_mode;                         /* KRYPTON_SWING_ONLY / ALL_RHYTHMS */
+    uint8_t master_pct;
+    uint8_t group_vol_pct[KRYPTON_VOLUME_GROUP_COUNT];
+    uint8_t group_pan_pct[KRYPTON_VOLUME_GROUP_COUNT];
+    uint8_t pad[3];
+} kr1_settings_t;
+
+/* 0..100 percent to Q16, rounded down; 100 is exactly 1.0. */
+static inline int32_t kr1_pct_q16(uint32_t pct)
+{
+    return (int32_t)(pct * 65536u / 100u);
+}
+
+void kr1_settings_defaults(kr1_settings_t *s);
+void kr1_settings_sanitize(kr1_settings_t *s);
+int kr1_settings_load(const struct hb_host *h, kr1_settings_t *s);
+void kr1_settings_save(const struct hb_host *h, const kr1_settings_t *s);
+
+#endif /* KR1_SETTINGS_H */

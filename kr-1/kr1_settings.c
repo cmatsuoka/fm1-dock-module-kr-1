@@ -1,0 +1,79 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include <stdint.h>
+
+#include "hb_module.h"
+#include "kr1_settings.h"
+
+static uint8_t clamp_pct(uint32_t v)
+{
+    return (uint8_t)(v > 100u ? 100u : v);
+}
+
+void kr1_settings_defaults(kr1_settings_t *s)
+{
+    uint32_t g;
+
+    s->magic = KR1_SETTINGS_MAGIC;
+    s->version = KR1_SETTINGS_VERSION;
+    s->rhythm = (uint16_t)KR1_DEFAULT_RHYTHM;
+    s->tempo_bpm = KR1_DEFAULT_TEMPO;
+    s->tempo_frac_q16 = 0u;
+    s->swing_pct = KR1_DEFAULT_SWING_PCT;
+    s->swing_mode = KR1_DEFAULT_SWING_MODE;
+    s->master_pct = KR1_DEFAULT_MASTER_PCT;
+    for (g = 0; g < KRYPTON_VOLUME_GROUP_COUNT; g++) {
+        s->group_vol_pct[g] = KR1_DEFAULT_GROUP_VOLUME_PCT;
+        s->group_pan_pct[g] = KR1_DEFAULT_GROUP_PAN_PCT;
+    }
+    s->pad[0] = s->pad[1] = s->pad[2] = 0u;
+}
+
+void kr1_settings_sanitize(kr1_settings_t *s)
+{
+    uint32_t g, group, variation;
+
+    s->magic = KR1_SETTINGS_MAGIC;
+    s->version = KR1_SETTINGS_VERSION;
+
+    group = ((uint32_t)s->rhythm >> 4) & 0x0Fu;
+    variation = (uint32_t)s->rhythm & 0x0Fu;
+    if (group >= KRYPTON_RHYTHM_GROUP_COUNT ||
+        (variation != KRYPTON_VARIATION_NONE &&
+         variation != KRYPTON_VARIATION_A &&
+         variation != KRYPTON_VARIATION_B &&
+         variation != KRYPTON_VARIATION_C))
+        s->rhythm = (uint16_t)KR1_DEFAULT_RHYTHM;
+
+    if (s->tempo_bpm < 38u)
+        s->tempo_bpm = 38u;
+    else if (s->tempo_bpm > 380u)
+        s->tempo_bpm = 380u;
+    if (s->swing_pct > 100u)
+        s->swing_pct = 100u;
+    if (s->swing_mode != KRYPTON_SWING_ONLY &&
+        s->swing_mode != KRYPTON_SWING_ALL_RHYTHMS)
+        s->swing_mode = KRYPTON_SWING_ONLY;
+    s->master_pct = clamp_pct(s->master_pct);
+    for (g = 0; g < KRYPTON_VOLUME_GROUP_COUNT; g++) {
+        s->group_vol_pct[g] = clamp_pct(s->group_vol_pct[g]);
+        s->group_pan_pct[g] = clamp_pct(s->group_pan_pct[g]);
+    }
+    s->pad[0] = s->pad[1] = s->pad[2] = 0u;
+}
+
+int kr1_settings_load(const hb_host_t *h, kr1_settings_t *s)
+{
+    if (h->load(s, sizeof *s) != 0 ||
+        s->magic != KR1_SETTINGS_MAGIC ||
+        s->version != KR1_SETTINGS_VERSION) {
+        kr1_settings_defaults(s);
+        return 0;
+    }
+    kr1_settings_sanitize(s);
+    return 1;
+}
+
+void kr1_settings_save(const hb_host_t *h, const kr1_settings_t *s)
+{
+    h->save(s, sizeof *s);
+}
