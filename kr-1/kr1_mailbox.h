@@ -24,7 +24,8 @@ enum {
     KR1_REQ_MASTER,
     KR1_REQ_GROUP_VOLUME,
     KR1_REQ_GROUP_PAN,
-    KR1_REQ_INTRO_FILL
+    KR1_REQ_INTRO_FILL,
+    KR1_REQ_SELECT                             /* a = group-button mask, b = variation */
 };
 
 typedef struct kr1_request {

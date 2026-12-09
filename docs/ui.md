@@ -198,9 +198,11 @@ Example rows:
 - Light key LEDs from the asserted mask while running; when stopped, do not
   poll or refresh them.
 - A/B/C buttons latch the variation. A long press on the latched bank releases
-  it to `KRYPTON_VARIATION_NONE` (the group's intro/fill loop).
+  it to `KRYPTON_VARIATION_NONE` (the group's intro/fill loop), or to the
+  highest bank still held.
 - Multiple A/B/C masks may be passed as a union; show the resolved variation,
-  not the raw mask.
+  not the raw mask. A short press latches the gesture's highest variation, so
+  the result does not depend on the release order.
 - `PRESETS` sets group and variation. Pressing a white key afterwards changes
   only the group and keeps the current variation.
 - `GLO` toggles the swing mode between `SWING ONLY` and `ALL RHYTHMS`.
@@ -310,5 +312,7 @@ mock-ups and this document disagree, this document wins.
 
 ## Implementation reference
 
-The phase 1 screen is implemented in `kr-1/kr1_display.c`. Keep this document
-in sync when the screen layout or behaviour changes.
+The splash, idle screen, key detail view and PRESETS overlay are implemented
+in `kr-1/kr1_display.c`; the white-key/A-B-C/PRESETS gestures are in
+`kr-1/kr1_module.c`. Keep this document in sync when the screen layout or
+behaviour changes.

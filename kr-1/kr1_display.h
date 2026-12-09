@@ -12,8 +12,17 @@
 #include "kr1_mailbox.h"
 #include "kr1_settings.h"
 
+/* Transient screen state owned by the module's main loop: a held-key detail
+ * view and the PRESETS browse overlay. Neither is persisted. */
+typedef struct kr1_view {
+    uint32_t detail_active;
+    uint32_t detail_group;                      /* 0..15 */
+    uint32_t presets_active;
+    uint32_t presets_index;                     /* 0..47 */
+} kr1_view_t;
+
 void kr1_display_reset(const hb_host_t *h);
 void kr1_display_draw(const kr1_settings_t *s, const kr1_snapshot_t *snap,
-                      uint32_t full);
+                      const kr1_view_t *view, uint32_t full);
 
 #endif /* KR1_DISPLAY_H */

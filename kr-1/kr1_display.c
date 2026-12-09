@@ -27,18 +27,21 @@
 #define C_LAMP       HB_RGB(107, 95, 79)
 #define C_INTRO_BG   HB_RGB(42, 43, 37)
 #define C_ORANGE     HB_RGB(227, 106, 0)
+#define C_HILITE     HB_RGB(58, 59, 51)
 
 #define KEY_SIZE 20
 #define KEY_GAP  4
 #define KEY_X    4
-#define KEY_YU   96
-#define KEY_YL   120
+#define KEY_YU   114
+#define KEY_YL   138
 
 static const hb_host_t *H;
 
 static uint32_t splash_started, splash_done, splash_t0;
 static uint32_t have_drawn;
+static uint32_t c_view;                         /* 0 idle, 1 detail, 2 presets */
 static uint32_t c_group, c_var, c_running, c_beat, c_tempo, c_swing, c_mode, c_lamps;
+static uint32_t c_detail_group, c_presets_index;
 
 static uint16_t logo_ram[KR_LOGO_W * KR_LOGO_H];
 static uint32_t logo_w, logo_h, logo_ready;
@@ -259,7 +262,8 @@ static void draw_beat_lamps(uint32_t running, uint32_t beat)
 static void draw_name(uint32_t group, uint32_t vi)
 {
     char buf[40];
-    const char *name = group < 16u && vi < 3u ? GROUP_NAME[group][vi] : "KR-1";
+    const char *name = group < 16u ? GROUP_NAME[group][vi < 3u ? vi : 0u]
+                                   : "KR-1";
     uint32_t col = row_colour(vi);
     int32_t tw;
 
@@ -337,6 +341,27 @@ static void draw_key(int32_t x, int32_t y, uint32_t selected, uint16_t outline)
     }
 }
 
+static void draw_abc_strip(uint32_t vi, int32_t y)
+{
+    uint32_t c;
+    static const uint16_t BTN[3] = { C_A, C_B, C_C };
+
+    for (c = 0; c < 3u; c++) {
+        int32_t x = 200, yy = y + (int32_t)c * 28;
+        char t[2];
+        H->fill(x, yy, 32, 24, BTN[c]);
+        t[0] = (char)('A' + (int32_t)c);
+        t[1] = 0;
+        text_strip_bold(x, yy + 4, 32, 0, t, C_KEY, BTN[c], 1);
+        if (vi == c) {
+            H->fill(x - 1, yy - 1, 34, 2, C_PRINT);
+            H->fill(x - 1, yy + 23, 34, 2, C_PRINT);
+            H->fill(x - 1, yy, 2, 24, C_PRINT);
+            H->fill(x + 31, yy, 2, 24, C_PRINT);
+        }
+    }
+}
+
 static void draw_keys(uint32_t group, uint32_t vi)
 {
     uint32_t c;
@@ -352,21 +377,7 @@ static void draw_keys(uint32_t group, uint32_t vi)
     }
 
     H->fill(196, 90, 44, 92, C_PANEL);
-    for (c = 0; c < 3u; c++) {
-        static const uint16_t BTN[3] = { C_A, C_B, C_C };
-        int32_t x = 200, y = 96 + (int32_t)c * 28;
-        char t[2];
-        H->fill(x, y, 32, 24, BTN[c]);
-        t[0] = (char)('A' + (int32_t)c);
-        t[1] = 0;
-        text_strip_bold(x, y + 4, 32, 0, t, C_KEY, BTN[c], 1);
-        if (vi == c) {
-            H->fill(x - 1, y - 1, 34, 2, C_PRINT);
-            H->fill(x - 1, y + 23, 34, 2, C_PRINT);
-            H->fill(x - 1, y, 2, 24, C_PRINT);
-            H->fill(x + 31, y, 2, 24, C_PRINT);
-        }
-    }
+    draw_abc_strip(vi, 96);
 }
 
 static void play_icon(int32_t x, int32_t y)
@@ -413,6 +424,18 @@ static void draw_bottom(uint32_t running, uint32_t mode, uint32_t lamps)
     }
 }
 
+static void draw_idle_full(uint32_t group, uint32_t vi, uint32_t running,
+                           uint32_t beat, uint32_t tempo, uint32_t swing,
+                           uint32_t mode, uint32_t lamps)
+{
+    H->fill(0, 0, 240, 240, C_PANEL);
+    draw_beat_lamps(running, beat);
+    draw_name(group, vi);
+    draw_status(running, tempo, swing, mode);
+    draw_keys(group, vi);
+    draw_bottom(running, mode, lamps);
+}
+
 static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
                       uint32_t full)
 {
@@ -425,13 +448,8 @@ static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     uint32_t mode = s->swing_mode;
     uint32_t lamps = snap->lamps;
 
-    if (full || !have_drawn) {
-        H->fill(0, 0, 240, 240, C_PANEL);
-        draw_beat_lamps(running, beat);
-        draw_name(group, vi);
-        draw_status(running, tempo, swing, mode);
-        draw_keys(group, vi);
-        draw_bottom(running, mode, lamps);
+    if (full || !have_drawn || c_view != 0u) {
+        draw_idle_full(group, vi, running, beat, tempo, swing, mode, lamps);
         have_drawn = 1u;
     } else {
         if (running != c_running || beat != c_beat)
@@ -447,6 +465,7 @@ static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
             draw_bottom(running, mode, lamps);
     }
 
+    c_view = 0u;
     c_group = group;
     c_var = vi;
     c_running = running;
@@ -457,6 +476,219 @@ static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     c_lamps = lamps;
 }
 
+/* ---- key detail view ---------------------------------------------------- */
+
+static void draw_big_key(int32_t x, int32_t y, int32_t w)
+{
+    int32_t cx = x + w / 2, cy = y + w / 2, r = w * 30 / 100;
+
+    H->fill(x - 2, y - 2, w + 4, w + 4, C_PANEL_DARK);
+    H->fill(x, y, w, w, C_KEY);
+    H->fill(x - 1, y - 1, w + 2, 1, C_PRINT);
+    H->fill(x - 1, y + w, w + 2, 1, C_PRINT);
+    H->fill(x - 1, y, 1, w, C_PRINT);
+    H->fill(x + w, y, 1, w, C_PRINT);
+    H->fill(x + 5, y + 3, w - 10, 1, C_KEY_EDGE);
+    disc(cx, cy, r, C_KEY_HOLE);
+    H->fill(cx - r + 2, cy + r - 2, 2 * r - 4, 1, C_KEY_EDGE);
+}
+
+static void draw_detail_art(uint32_t group, uint32_t vi)
+{
+    static const int32_t UPPER_ROWS[3] = { 82, 102, 122 };
+    static const int32_t LOWER_ROWS[3] = { 162, 182, 202 };
+    const int32_t *rows = group >= 8u ? UPPER_ROWS : LOWER_ROWS;
+    int32_t key_y = group >= 8u ? 154 : 88;
+    int32_t bracket_y = group >= 8u ? 142 : 154;
+    int32_t i;
+
+    /* Printed bracket art, with a gap between the key and the bracket. */
+    H->fill(44, bracket_y, 141, 1, C_DIM);
+    if (group >= 8u) {
+        H->fill(44, bracket_y - 4, 1, 4, C_DIM);
+        H->fill(184, bracket_y - 4, 1, 4, C_DIM);
+        H->fill(120, bracket_y, 1, key_y - bracket_y, C_DIM);
+    } else {
+        H->fill(44, bracket_y, 1, 4, C_DIM);
+        H->fill(184, bracket_y, 1, 4, C_DIM);
+        H->fill(120, key_y + 56, 1, bracket_y - (key_y + 56), C_DIM);
+    }
+
+    draw_big_key(92, key_y, 56);
+    draw_abc_strip(vi, 116);
+
+    for (i = 0; i < 3; i++) {
+        int32_t yy = rows[i];
+        int on = ((int32_t)vi == i);
+        uint16_t bg = on ? C_HILITE : C_PANEL;
+        uint16_t col = row_colour((uint32_t)i);
+        char letter[2];
+        letter[0] = (char)('A' + i);
+        letter[1] = 0;
+        if (on) {
+            H->fill(40, yy - 2, 148, 20, C_HILITE);
+            H->fill(40, yy - 2, 148, 1, C_PRINT);
+            H->fill(40, yy + 17, 148, 1, C_PRINT);
+            H->fill(40, yy - 2, 1, 20, C_PRINT);
+            H->fill(187, yy - 2, 1, 20, C_PRINT);
+        }
+        text_strip_bold(44, yy, 14, 0, letter, col, bg, 0);
+        text_strip(60, yy, 128, 0, GROUP_NAME[group][i], col, bg, 0);
+    }
+}
+
+static void draw_detail(const kr1_settings_t *s, const kr1_snapshot_t *snap,
+                        uint32_t detail_group, uint32_t full)
+{
+    uint32_t group = ((uint32_t)s->rhythm >> 4) & 0x0Fu;
+    uint32_t vi = variation_index(s->rhythm);
+    uint32_t running = snap->running ? 1u : 0u;
+    uint32_t beat = running ? ((snap->step / 4u) & 7u) : 0xFFFFFFFFu;
+    uint32_t tempo = s->tempo_bpm;
+    uint32_t swing = s->swing_pct;
+    uint32_t mode = s->swing_mode;
+
+    if (detail_group > 15u)
+        detail_group = 0u;
+
+    if (full || !have_drawn || c_view != 1u ||
+        detail_group != c_detail_group || group != c_group ||
+        vi != c_var || running != c_running || tempo != c_tempo ||
+        swing != c_swing || mode != c_mode) {
+        H->fill(0, 0, 240, 240, C_PANEL);
+        draw_beat_lamps(running, beat);
+        draw_name(group, vi);
+        draw_status(running, tempo, swing, mode);
+        draw_detail_art(detail_group, vi);
+        have_drawn = 1u;
+    } else if (running != c_running || beat != c_beat) {
+        draw_beat_lamps(running, beat);
+    }
+
+    c_view = 1u;
+    c_detail_group = detail_group;
+    c_group = group;
+    c_var = vi;
+    c_running = running;
+    c_beat = beat;
+    c_tempo = tempo;
+    c_swing = swing;
+    c_mode = mode;
+}
+
+/* ---- PRESETS browse overlay --------------------------------------------- */
+
+static int32_t presets_start(uint32_t index)
+{
+    int32_t start = (int32_t)index - 2;
+
+    if (start < 0)
+        start = 0;
+    if (start > 43)
+        start = 43;
+    return start;
+}
+
+static void draw_presets_counter(uint32_t index)
+{
+    char t[12];
+
+    s_uint(t, index + 1u);
+    s_add(t, "/48");
+    text_strip(140, 58, 80, 0, t, C_DIM, C_PANEL_DARK, 2);
+}
+
+static void draw_presets_row(int32_t pos, uint32_t ri, uint32_t index)
+{
+    int32_t yy = 84 + pos * 26;
+    uint32_t g = ri / 3u;
+    uint32_t vii = ri % 3u;
+    uint32_t on = ri == index;
+    uint16_t col = row_colour(vii);
+    uint16_t bg = on ? C_HILITE : C_PANEL_DARK;
+    char num[4], letter[2];
+
+    H->fill(20, yy - 2, 200, 19, bg);
+    if (on) {
+        H->fill(20, yy - 2, 200, 1, C_PRINT);
+        H->fill(20, yy + 16, 200, 1, C_PRINT);
+        H->fill(20, yy - 2, 1, 19, C_PRINT);
+        H->fill(219, yy - 2, 1, 19, C_PRINT);
+    }
+    s_uint(num, g + 1u);
+    letter[0] = (char)('A' + (int32_t)vii);
+    letter[1] = 0;
+    text_strip(24, yy, 22, 0, num, on ? C_PRINT : C_DIM, bg, 0);
+    if (on)
+        text_strip_bold(50, yy, 140, 0, GROUP_NAME[g][vii], col, bg, 0);
+    else
+        text_strip(50, yy, 140, 0, GROUP_NAME[g][vii], col, bg, 0);
+    text_strip(196, yy, 20, 0, letter, col, bg, 2);
+}
+
+static void draw_presets_overlay(uint32_t index)
+{
+    int32_t start, i;
+
+    H->fill(10, 54, 220, 174, C_PANEL_DARK);
+    H->fill(10, 54, 220, 1, C_ORANGE);
+    H->fill(10, 227, 220, 1, C_ORANGE);
+    H->fill(10, 54, 1, 174, C_ORANGE);
+    H->fill(229, 54, 1, 174, C_ORANGE);
+
+    text_strip_bold(20, 58, 170, 0, "PRESETS", C_ROW_A, C_PANEL_DARK, 1);
+    draw_presets_counter(index);
+
+    start = presets_start(index);
+    for (i = 0; i < 5; i++)
+        draw_presets_row(i, (uint32_t)(start + i), index);
+}
+
+static void draw_presets(const kr1_settings_t *s, const kr1_snapshot_t *snap,
+                         uint32_t index, uint32_t full)
+{
+    uint32_t group = ((uint32_t)s->rhythm >> 4) & 0x0Fu;
+    uint32_t vi = variation_index(s->rhythm);
+    uint32_t running = snap->running ? 1u : 0u;
+    uint32_t beat = running ? ((snap->step / 4u) & 7u) : 0xFFFFFFFFu;
+
+    if (index > 47u)
+        index = 47u;
+
+    if (full || !have_drawn || c_view != 2u) {
+        H->fill(0, 0, 240, 240, C_PANEL);
+        draw_beat_lamps(running, beat);
+        draw_name(group, vi);
+        draw_presets_overlay(index);
+        have_drawn = 1u;
+    } else {
+        if (group != c_group || vi != c_var)
+            draw_name(group, vi);
+        if (running != c_running || beat != c_beat)
+            draw_beat_lamps(running, beat);
+        if (index != c_presets_index) {
+            int32_t old_start = presets_start(c_presets_index);
+            int32_t new_start = presets_start(index);
+            int32_t pos;
+            for (pos = 0; pos < 5; pos++) {
+                int32_t ori = old_start + pos, nri = new_start + pos;
+                /* Redraw moved rows and the rows whose highlight flipped. */
+                if (ori != nri || ori == (int32_t)c_presets_index ||
+                    nri == (int32_t)index)
+                    draw_presets_row(pos, (uint32_t)nri, index);
+            }
+            draw_presets_counter(index);
+        }
+    }
+
+    c_view = 2u;
+    c_presets_index = index;
+    c_group = group;
+    c_var = vi;
+    c_running = running;
+    c_beat = beat;
+}
+
 void kr1_display_reset(const hb_host_t *h)
 {
     H = h;
@@ -465,10 +697,11 @@ void kr1_display_reset(const hb_host_t *h)
     splash_t0 = 0u;
     have_drawn = 0u;
     logo_ready = 0u;
+    c_view = 0xFFFFFFFFu;
 }
 
 void kr1_display_draw(const kr1_settings_t *s, const kr1_snapshot_t *snap,
-                      uint32_t full)
+                      const kr1_view_t *view, uint32_t full)
 {
     if (!splash_started) {
         splash_started = 1u;
@@ -485,5 +718,10 @@ void kr1_display_draw(const kr1_settings_t *s, const kr1_snapshot_t *snap,
         splash_done = 1u;
         full = 1u;
     }
-    draw_idle(s, snap, full);
+    if (view->presets_active)
+        draw_presets(s, snap, view->presets_index, full);
+    else if (view->detail_active)
+        draw_detail(s, snap, view->detail_group, full);
+    else
+        draw_idle(s, snap, full);
 }

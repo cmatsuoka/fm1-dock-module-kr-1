@@ -29,11 +29,132 @@ static kr1_snapshot_t snapshot;
 static uint32_t run_want;
 static uint32_t dirty;
 static uint32_t t_dirty;
+/* Bumped by ui() for every selection or intro/fill change. render() polls the
+ * pattern view when it sees a value it has not polled for yet; a monotonic
+ * counter cannot lose an update the way a clear-on-read flag can. */
+static volatile uint32_t snapshot_want;
+static uint32_t snapshot_seen;
+
+/* The sixteen white keys of F3..G5, left to right, are groups 1..16. The
+ * black keys (group -1) are not rhythm selectors. */
+static const int8_t KEY_TO_GROUP[27] = {
+    0, -1, 1, -1, 2, -1, 3, 4, -1, 5, -1, 6, 7, -1,
+    8, -1, 9, -1, 10, 11, -1, 12, -1, 13, 14, -1, 15
+};
+static const uint8_t GROUP_TO_KEY[16] = {
+    0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26
+};
+
+#define KR1_ABC_HOLD_MS 500u
+#define KR1_DETAIL_TAP_MS 500u
+#define KR1_PRESETS_TIMEOUT_MS 1500u
+
+static uint16_t key_mask;                       /* rhythm keys held, group bit n = group n+1 */
+static uint32_t abc_down;                       /* A/B/C banks held, KRYPTON_VARIATION_* bits */
+static uint32_t abc_peak;                       /* union held during the current A/B/C gesture */
+static uint32_t abc_down_ms[3];
+
+static uint32_t detail_active;
+static uint32_t detail_group;
+static uint32_t detail_t0;
+
+static uint32_t presets_active;
+static uint32_t presets_index;
+static uint32_t presets_t0;
+
+static uint16_t led_mask;
+static uint32_t led_running;
+
+static kr1_view_t ui_view;
 
 static void mark_dirty(void)
 {
     dirty = 1u;
     t_dirty = H->ms();
+}
+
+static uint32_t cur_group(void)
+{
+    return ((uint32_t)set.rhythm >> 4) & 0x0Fu;
+}
+
+static uint32_t cur_variation(void)
+{
+    return (uint32_t)set.rhythm & 0x0Fu;
+}
+
+static uint32_t highest_group(uint16_t mask)
+{
+    uint32_t g = 0u;
+    while (mask >> (g + 1u))
+        g++;
+    return g;
+}
+
+static uint32_t variation_index(uint32_t variation)
+{
+    if (variation == KRYPTON_VARIATION_C)
+        return 2u;
+    if (variation == KRYPTON_VARIATION_B)
+        return 1u;
+    return 0u;
+}
+
+/* The library's A/B/C priority chain: C beats B beats A. */
+static uint32_t resolve_variation(uint32_t mask)
+{
+    if (mask & KRYPTON_VARIATION_C)
+        return KRYPTON_VARIATION_C;
+    if (mask & KRYPTON_VARIATION_B)
+        return KRYPTON_VARIATION_B;
+    if (mask & KRYPTON_VARIATION_A)
+        return KRYPTON_VARIATION_A;
+    return KRYPTON_VARIATION_NONE;
+}
+
+static void request_snapshot(void)
+{
+    snapshot_want = snapshot_want + 1u;
+}
+
+static void set_selection(uint32_t group, uint32_t variation)
+{
+    if (group > 15u)
+        group = 15u;
+    set.rhythm = (uint16_t)((group << 4) | (variation & 0x0Fu));
+}
+
+static void post_select_mask(uint32_t variation)
+{
+    uint16_t mask = key_mask;
+    if (mask == 0u)
+        mask = (uint16_t)(1u << cur_group());
+    kr1_request_post(KR1_REQ_SELECT, mask, (int32_t)variation);
+    request_snapshot();
+}
+
+static void post_select(void)
+{
+    post_select_mask(cur_variation());
+}
+
+static uint32_t preset_index_from_rhythm(void)
+{
+    return cur_group() * 3u + variation_index(cur_variation());
+}
+
+static void update_key_leds(uint32_t running)
+{
+    uint16_t mask = running ? key_mask : 0u;
+    uint32_t g;
+
+    if (mask == led_mask && running == led_running)
+        return;
+    for (g = 0u; g < 16u; g++)
+        H->led(HB_LED_KEY(GROUP_TO_KEY[g]),
+               (mask >> g) & 1u ? 1u : 0u);
+    led_mask = mask;
+    led_running = running;
 }
 
 static void apply_request(const kr1_request_t *r)
@@ -77,6 +198,10 @@ static void apply_request(const kr1_request_t *r)
     case KR1_REQ_INTRO_FILL:
         krypton_intro_fill(ctx);
         break;
+    case KR1_REQ_SELECT:
+        krypton_select_rhythms(ctx, (uint32_t)r->a,
+                               (krypton_variation)r->b);
+        break;
     default:
         break;
     }
@@ -86,14 +211,17 @@ static void publish_if_needed(void)
 {
     struct krypton_pattern_view view;
     uint32_t running;
+    uint32_t want;
 
     if (!ctx)
         return;
     running = (uint32_t)krypton_running(ctx);
+    want = snapshot_want;
     /* While stopped, do not poll the pattern view: the UI has nothing to
-     * animate. One snapshot on the running -> stopped edge keeps its state
-     * current. */
-    if (running || was_running) {
+     * animate. Poll on the running -> stopped edge and once for each
+     * selection change so the intro/fill lamps and playhead stay current. */
+    if (running || was_running || want != snapshot_seen) {
+        snapshot_seen = want;
         if (krypton_get_pattern_view(ctx, &view))
             kr1_snapshot_publish(&view);
     }
@@ -104,7 +232,7 @@ static void render(int32_t *out, uint32_t n)
 {
     kr1_request_t r;
 
-    if (kr1_request_take(&r))
+    while (kr1_request_take(&r))
         apply_request(&r);
     if (!ctx)
         return;
@@ -180,7 +308,28 @@ static int init(const hb_host_t *h)
     was_running = 0u;
     run_want = 0u;
     dirty = 0u;
+    snapshot_want = 0u;
+    snapshot_seen = 0u;
     t_dirty = H->ms();
+    key_mask = 0u;
+    abc_down = 0u;
+    abc_peak = 0u;
+    abc_down_ms[0] = abc_down_ms[1] = abc_down_ms[2] = 0u;
+    detail_active = 0u;
+    detail_group = 0u;
+    presets_active = 0u;
+    presets_index = 0u;
+    led_mask = 0u;
+    led_running = 0u;
+    ui_view.detail_active = 0u;
+    ui_view.detail_group = 0u;
+    ui_view.presets_active = 0u;
+    ui_view.presets_index = 0u;
+    {
+        uint32_t g;
+        for (g = 0u; g < 16u; g++)
+            H->led(HB_LED_KEY(GROUP_TO_KEY[g]), 0u);
+    }
     H->led(HB_BTN_PLAY, 0u);
     kr1_display_reset(H);
 
@@ -203,24 +352,165 @@ static void release(void)
         kr1_settings_save(H, &set);
     }
     H->led(HB_BTN_PLAY, 0u);
+    {
+        uint32_t g;
+        for (g = 0u; g < 16u; g++)
+            H->led(HB_LED_KEY(GROUP_TO_KEY[g]), 0u);
+    }
+    led_mask = 0u;
+    led_running = 0u;
     was_running = 0u;
     run_want = 0u;
+}
+
+static const uint32_t ABC_BUTTON[3] = {
+    HB_BTN_ENV, HB_BTN_LFO, HB_BTN_EDIT
+};
+static const uint32_t ABC_VARIATION[3] = {
+    KRYPTON_VARIATION_A, KRYPTON_VARIATION_B, KRYPTON_VARIATION_C
+};
+
+static void key_down(uint32_t id)
+{
+    int32_t g;
+
+    presets_active = 0u;
+    if (id >= 27u)
+        return;
+    g = KEY_TO_GROUP[id];
+    if (g < 0)
+        return;                             /* black keys are not selectors */
+    key_mask |= (uint16_t)(1u << (uint32_t)g);
+    set_selection(highest_group(key_mask), cur_variation());
+    post_select();
+    detail_active = 1u;
+    detail_group = (uint32_t)g;
+    detail_t0 = H->ms();
+    mark_dirty();
+}
+
+static void key_up(uint32_t id)
+{
+    int32_t g;
+    uint16_t was;
+
+    if (id >= 27u)
+        return;
+    g = KEY_TO_GROUP[id];
+    if (g < 0)
+        return;
+    was = key_mask;
+    key_mask &= (uint16_t)~(1u << (uint32_t)g);
+    /* Releasing the last key keeps the group that was playing; releasing one
+     * of several keeps the library's highest-remaining resolution. */
+    set_selection(key_mask ? highest_group(key_mask)
+                           : (was ? highest_group(was) : cur_group()),
+                  cur_variation());
+    post_select();
+    if (key_mask)
+        detail_group = highest_group(key_mask);
+    detail_t0 = H->ms();
+    mark_dirty();
+}
+
+static void abc_up(uint32_t i)
+{
+    uint32_t held;
+
+    if (!(abc_down & (1u << i)))
+        return;
+    abc_down &= ~(1u << i);
+    held = H->ms() - abc_down_ms[i];
+    /* A long press on the latched bank releases it; a bank still held
+     * underneath takes over. A short release keeps the highest variation of
+     * the gesture latched, so the result does not depend on release order. */
+    if (held >= KR1_ABC_HOLD_MS && cur_variation() == ABC_VARIATION[i])
+        abc_peak &= ~(1u << i);
+    set_selection(cur_group(), resolve_variation(abc_peak));
+    post_select_mask(abc_peak);
+    mark_dirty();
 }
 
 static void ui(uint32_t ev, int32_t arg)
 {
     uint32_t id = HB_EV_ID(ev);
     int32_t v;
+    uint32_t i;
 
     switch (HB_EV_KIND(ev)) {
     case HB_EV_BTN_DOWN:
+        detail_active = 0u;
+        presets_active = 0u;
         if (id == HB_BTN_PLAY) {
             run_want = !run_want;
             kr1_request_post(run_want ? KR1_REQ_START : KR1_REQ_STOP, 0, 0);
             H->led(HB_BTN_PLAY, run_want ? 1u : 0u);
+        } else if (id == HB_BTN_GLO) {
+            set.swing_mode = set.swing_mode == KRYPTON_SWING_ALL_RHYTHMS
+                                 ? KRYPTON_SWING_ONLY
+                                 : KRYPTON_SWING_ALL_RHYTHMS;
+            kr1_request_post(KR1_REQ_SWING_MODE, (int32_t)set.swing_mode, 0);
+            mark_dirty();
+        } else if (id == HB_BTN_SEQ) {
+            /* A stopped intro/fill press starts the transport, so the next
+             * PLAY press must stop it instead of restarting from step 1. */
+            if (!run_want) {
+                run_want = 1u;
+                H->led(HB_BTN_PLAY, 1u);
+            }
+            kr1_request_post(KR1_REQ_INTRO_FILL, 0, 0);
+            request_snapshot();
+        } else {
+            for (i = 0u; i < 3u; i++) {
+                if (id == ABC_BUTTON[i]) {
+                    if (abc_down == 0u)
+                        abc_peak = 0u;
+                    abc_down |= 1u << i;
+                    abc_peak |= 1u << i;
+                    abc_down_ms[i] = H->ms();
+                    break;
+                }
+            }
         }
         break;
+    case HB_EV_BTN_UP:
+        for (i = 0u; i < 3u; i++) {
+            if (id == ABC_BUTTON[i])
+                abc_up(i);
+        }
+        break;
+    case HB_EV_KEY_DOWN:
+        key_down(id);
+        break;
+    case HB_EV_KEY_UP:
+        key_up(id);
+        break;
     case HB_EV_ENC:
+        if (id == HB_ENC_PRESETS) {
+            int32_t idx = presets_active
+                              ? (int32_t)presets_index
+                              : (int32_t)preset_index_from_rhythm();
+            uint32_t g, var;
+
+            idx += arg;
+            while (idx < 0)
+                idx += 48;
+            idx %= 48;
+            presets_index = (uint32_t)idx;
+            presets_active = 1u;
+            presets_t0 = H->ms();
+            detail_active = 0u;
+            key_mask = 0u;
+            g = (uint32_t)idx / 3u;
+            var = 1u << ((uint32_t)idx % 3u);   /* A=1, B=2, C=4 */
+            set_selection(g, var);
+            kr1_request_post(KR1_REQ_RHYTHM, (int32_t)set.rhythm, 0);
+            request_snapshot();
+            mark_dirty();
+            break;
+        }
+        detail_active = 0u;
+        presets_active = 0u;
         switch (id) {
         case HB_ENC_KNOB4:                  /* tempo */
             v = (int32_t)set.tempo_bpm + 2 * arg;
@@ -272,14 +562,28 @@ static void ui(uint32_t ev, int32_t arg)
 static void draw(uint32_t full)
 {
     kr1_snapshot_t s;
+    uint32_t now = H->ms();
 
     if (kr1_snapshot_take(&s))
         snapshot = s;
-    kr1_display_draw(&set, &snapshot, full);
+
+    if (detail_active && key_mask == 0u &&
+        now - detail_t0 > KR1_DETAIL_TAP_MS)
+        detail_active = 0u;
+    if (presets_active && now - presets_t0 > KR1_PRESETS_TIMEOUT_MS)
+        presets_active = 0u;
+
+    update_key_leds(snapshot.running ? 1u : 0u);
+
+    ui_view.detail_active = detail_active;
+    ui_view.detail_group = detail_group;
+    ui_view.presets_active = presets_active;
+    ui_view.presets_index = presets_index;
+    kr1_display_draw(&set, &snapshot, &ui_view, full);
 
     /* Save from the main loop only, debounced and only while stopped: a
      * flash erase would stall audio if it ran during playback. */
-    if (dirty && !run_want && H->ms() - t_dirty > 2000u) {
+    if (dirty && !run_want && !snapshot.running && now - t_dirty > 2000u) {
         dirty = 0u;
         kr1_settings_save(H, &set);
     }
