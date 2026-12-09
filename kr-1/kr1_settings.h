@@ -21,6 +21,8 @@
 #define KR1_DEFAULT_MASTER_PCT 80u
 #define KR1_DEFAULT_GROUP_VOLUME_PCT 100u
 #define KR1_DEFAULT_GROUP_PAN_PCT 50u
+#define KR1_DEFAULT_PAGE 0u
+#define KR1_DEFAULT_FX_MODE 0u
 
 typedef struct kr1_settings {
     uint32_t magic;
@@ -33,7 +35,9 @@ typedef struct kr1_settings {
     uint8_t master_pct;
     uint8_t group_vol_pct[KRYPTON_VOLUME_GROUP_COUNT];
     uint8_t group_pan_pct[KRYPTON_VOLUME_GROUP_COUNT];
-    uint8_t pad[3];
+    uint8_t page;                               /* 0 main, 1 VOL 1, 2 VOL 2 */
+    uint8_t fx_mode;                            /* 0 VOLUME, 1 PAN */
+    uint8_t pad[1];
 } kr1_settings_t;
 
 /* 0..100 percent to Q16, rounded down; 100 is exactly 1.0. */

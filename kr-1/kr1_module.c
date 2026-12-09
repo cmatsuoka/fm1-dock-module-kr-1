@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* KR-1: the Korg KR-55 rhythm machine as an fm1-dock module.
  *
- * Phase 1: a playable drum machine with the minimum usable panel screen.
- * libkrypton owns the sound; this file only hands it settings from the main
- * loop through a request mailbox and publishes the pattern view back for the
- * display. The first version is deliberately built without reverb support:
- * KRYPTON_FX_REVERB is not defined, so FX will cycle VOLUME and PAN only in a
- * later phase.
+ * Phases 0-3: the dry engine, the rhythm-selection panel, the mixer pages and
+ * the knob focus view. libkrypton owns the sound; this file only hands it
+ * settings from the main loop through a request mailbox and publishes the
+ * pattern view back for the display. The first version is deliberately built
+ * without reverb support: KRYPTON_FX_REVERB is not defined, so FX cycles
+ * VOLUME and PAN only.
  */
 #include "hb_module.h"
 #include "krypton.h"
@@ -48,6 +48,7 @@ static const uint8_t GROUP_TO_KEY[16] = {
 #define KR1_ABC_HOLD_MS 500u
 #define KR1_DETAIL_TAP_MS 500u
 #define KR1_PRESETS_TIMEOUT_MS 1500u
+#define KR1_FOCUS_TIMEOUT_MS 1800u
 
 static uint16_t key_mask;                       /* rhythm keys held, group bit n = group n+1 */
 static uint32_t abc_down;                       /* A/B/C banks held, KRYPTON_VARIATION_* bits */
@@ -64,6 +65,12 @@ static uint32_t presets_t0;
 
 static uint16_t led_mask;
 static uint32_t led_running;
+
+/* Knob focus view: which knob was turned last and when, so it returns to the
+ * idle screen on a timeout. The page and FX mode themselves are persisted. */
+static uint32_t focus_kind;
+static uint32_t focus_group;
+static uint32_t focus_t0;
 
 static kr1_view_t ui_view;
 
@@ -136,6 +143,30 @@ static void post_select_mask(uint32_t variation)
 static void post_select(void)
 {
     post_select_mask(cur_variation());
+}
+
+static void focus_show(uint32_t kind, uint32_t group)
+{
+    focus_kind = kind;
+    focus_group = group;
+    focus_t0 = H->ms();
+    mark_dirty();
+}
+
+/* The knob a group page's KNOB1..3 drives: groups 1-3 on page 1, 4-6 on
+ * page 2, zero-based. */
+static uint32_t page_group_base(void)
+{
+    return set.page == 2u ? 3u : 0u;
+}
+
+static void post_group_value(uint32_t group)
+{
+    uint32_t pct = set.fx_mode == 1u ? set.group_pan_pct[group]
+                                    : set.group_vol_pct[group];
+    kr1_request_post(set.fx_mode == 1u ? KR1_REQ_GROUP_PAN
+                                      : KR1_REQ_GROUP_VOLUME,
+                     (int32_t)group, (int32_t)pct);
 }
 
 static uint32_t preset_index_from_rhythm(void)
@@ -321,10 +352,15 @@ static int init(const hb_host_t *h)
     presets_index = 0u;
     led_mask = 0u;
     led_running = 0u;
+    focus_kind = KR1_FOCUS_NONE;
+    focus_group = 0u;
+    focus_t0 = 0u;
     ui_view.detail_active = 0u;
     ui_view.detail_group = 0u;
     ui_view.presets_active = 0u;
     ui_view.presets_index = 0u;
+    ui_view.focus_kind = KR1_FOCUS_NONE;
+    ui_view.focus_group = 0u;
     {
         uint32_t g;
         for (g = 0u; g < 16u; g++)
@@ -375,6 +411,7 @@ static void key_down(uint32_t id)
     int32_t g;
 
     presets_active = 0u;
+    focus_kind = KR1_FOCUS_NONE;
     if (id >= 27u)
         return;
     g = KEY_TO_GROUP[id];
@@ -441,6 +478,7 @@ static void ui(uint32_t ev, int32_t arg)
     case HB_EV_BTN_DOWN:
         detail_active = 0u;
         presets_active = 0u;
+        focus_kind = KR1_FOCUS_NONE;
         if (id == HB_BTN_PLAY) {
             run_want = !run_want;
             kr1_request_post(run_want ? KR1_REQ_START : KR1_REQ_STOP, 0, 0);
@@ -460,6 +498,16 @@ static void ui(uint32_t ev, int32_t arg)
             }
             kr1_request_post(KR1_REQ_INTRO_FILL, 0, 0);
             request_snapshot();
+        } else if (id == HB_BTN_SEL) {
+            set.page = (uint8_t)((set.page + 1u) % 3u);
+            mark_dirty();
+        } else if (id == HB_BTN_FX) {
+            /* Only the volume pages have a parameter mode: the main page's
+             * knobs are swing, master, a spare and tempo. */
+            if (set.page != 0u) {
+                set.fx_mode = (uint8_t)((set.fx_mode + 1u) % 2u);
+                mark_dirty();
+            }
         } else {
             for (i = 0u; i < 3u; i++) {
                 if (id == ABC_BUTTON[i]) {
@@ -500,6 +548,7 @@ static void ui(uint32_t ev, int32_t arg)
             presets_active = 1u;
             presets_t0 = H->ms();
             detail_active = 0u;
+            focus_kind = KR1_FOCUS_NONE;
             key_mask = 0u;
             g = (uint32_t)idx / 3u;
             var = 1u << ((uint32_t)idx % 3u);   /* A=1, B=2, C=4 */
@@ -511,13 +560,13 @@ static void ui(uint32_t ev, int32_t arg)
         }
         detail_active = 0u;
         presets_active = 0u;
-        switch (id) {
-        case HB_ENC_KNOB4:                  /* tempo */
+        if (id == HB_ENC_KNOB4) {           /* tempo on every page */
             v = (int32_t)set.tempo_bpm + 2 * arg;
             if (v < 38)
                 v = 38;
             else if (v > 380)
                 v = 380;
+            focus_show(KR1_FOCUS_TEMPO, 0u);
             if ((uint16_t)v != set.tempo_bpm || set.tempo_frac_q16 != 0u) {
                 set.tempo_bpm = (uint16_t)v;
                 set.tempo_frac_q16 = 0u;
@@ -525,33 +574,56 @@ static void ui(uint32_t ev, int32_t arg)
                 mark_dirty();
             }
             break;
-        case HB_ENC_KNOB2:                  /* master volume */
-            v = (int32_t)set.master_pct + 2 * arg;
+        }
+        /* KNOB1..3: swing, master and the spare on the main page; the three
+         * group controls of the current page on the volume pages. */
+        if (id < HB_ENC_KNOB1 || id > HB_ENC_KNOB3)
+            break;
+        if (set.page == 0u) {
+            if (id == HB_ENC_KNOB1) {       /* swing amount */
+                v = (int32_t)set.swing_pct + 2 * arg;
+                if (v < 0)
+                    v = 0;
+                else if (v > 100)
+                    v = 100;
+                focus_show(KR1_FOCUS_SWING, 0u);
+                if ((uint8_t)v != set.swing_pct) {
+                    set.swing_pct = (uint8_t)v;
+                    kr1_request_post(KR1_REQ_SWING,
+                                     kr1_pct_q16((uint32_t)v), 0);
+                    mark_dirty();
+                }
+            } else if (id == HB_ENC_KNOB2) {   /* master volume */
+                v = (int32_t)set.master_pct + 2 * arg;
+                if (v < 0)
+                    v = 0;
+                else if (v > 100)
+                    v = 100;
+                focus_show(KR1_FOCUS_MASTER, 0u);
+                if ((uint8_t)v != set.master_pct) {
+                    set.master_pct = (uint8_t)v;
+                    kr1_request_post(KR1_REQ_MASTER, v, 0);
+                    mark_dirty();
+                }
+            }
+            /* KNOB3 is spare on the main page. */
+            break;
+        }
+        {
+            uint32_t g = page_group_base() + (id - HB_ENC_KNOB1);
+            uint8_t *val = set.fx_mode == 1u ? &set.group_pan_pct[g]
+                                             : &set.group_vol_pct[g];
+            v = (int32_t)*val + 2 * arg;
             if (v < 0)
                 v = 0;
             else if (v > 100)
                 v = 100;
-            if ((uint8_t)v != set.master_pct) {
-                set.master_pct = (uint8_t)v;
-                kr1_request_post(KR1_REQ_MASTER, v, 0);
+            focus_show(KR1_FOCUS_GROUP, g);
+            if ((uint8_t)v != *val) {
+                *val = (uint8_t)v;
+                post_group_value(g);
                 mark_dirty();
             }
-            break;
-        case HB_ENC_KNOB1:                  /* swing amount */
-            v = (int32_t)set.swing_pct + 2 * arg;
-            if (v < 0)
-                v = 0;
-            else if (v > 100)
-                v = 100;
-            if ((uint8_t)v != set.swing_pct) {
-                set.swing_pct = (uint8_t)v;
-                kr1_request_post(KR1_REQ_SWING,
-                                 kr1_pct_q16((uint32_t)v), 0);
-                mark_dirty();
-            }
-            break;
-        default:
-            break;
         }
         break;
     default:
@@ -572,6 +644,8 @@ static void draw(uint32_t full)
         detail_active = 0u;
     if (presets_active && now - presets_t0 > KR1_PRESETS_TIMEOUT_MS)
         presets_active = 0u;
+    if (focus_kind != KR1_FOCUS_NONE && now - focus_t0 > KR1_FOCUS_TIMEOUT_MS)
+        focus_kind = KR1_FOCUS_NONE;
 
     update_key_leds(snapshot.running ? 1u : 0u);
 
@@ -579,6 +653,8 @@ static void draw(uint32_t full)
     ui_view.detail_group = detail_group;
     ui_view.presets_active = presets_active;
     ui_view.presets_index = presets_index;
+    ui_view.focus_kind = focus_kind;
+    ui_view.focus_group = focus_group;
     kr1_display_draw(&set, &snapshot, &ui_view, full);
 
     /* Save from the main loop only, debounced and only while stopped: a

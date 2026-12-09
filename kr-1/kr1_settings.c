@@ -25,7 +25,9 @@ void kr1_settings_defaults(kr1_settings_t *s)
         s->group_vol_pct[g] = KR1_DEFAULT_GROUP_VOLUME_PCT;
         s->group_pan_pct[g] = KR1_DEFAULT_GROUP_PAN_PCT;
     }
-    s->pad[0] = s->pad[1] = s->pad[2] = 0u;
+    s->page = KR1_DEFAULT_PAGE;
+    s->fx_mode = KR1_DEFAULT_FX_MODE;
+    s->pad[0] = 0u;
 }
 
 void kr1_settings_sanitize(kr1_settings_t *s)
@@ -58,7 +60,11 @@ void kr1_settings_sanitize(kr1_settings_t *s)
         s->group_vol_pct[g] = clamp_pct(s->group_vol_pct[g]);
         s->group_pan_pct[g] = clamp_pct(s->group_pan_pct[g]);
     }
-    s->pad[0] = s->pad[1] = s->pad[2] = 0u;
+    if (s->page > 2u)
+        s->page = 0u;
+    if (s->fx_mode > 1u)
+        s->fx_mode = 0u;
+    s->pad[0] = 0u;
 }
 
 int kr1_settings_load(const hb_host_t *h, kr1_settings_t *s)

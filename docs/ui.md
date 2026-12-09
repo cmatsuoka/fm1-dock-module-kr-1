@@ -310,9 +310,27 @@ files are the easiest to read.
 `08-knob-group-send-small` is not part of the first version. When the
 mock-ups and this document disagree, this document wins.
 
+## Mixer pages
+
+`SEL` cycles MAIN -> VOL 1 -> VOL 2 -> MAIN. On the volume pages the rhythm-key
+bed is replaced by:
+
+- a small page/mode header, `VOL 1 - INSTRUMENTS VOLUME` or
+  `VOL 2 - INSTRUMENTS PAN`;
+- the three group values of the page as columns: group name, value and a
+  level bar.
+
+The rhythm name, the status line and the beat lamps stay visible, and the
+transport row stays at the bottom. `FX` cycles only VOLUME -> PAN on these
+pages. `KNOB4` is the tempo on every page; on the main page `KNOB1` is swing,
+`KNOB2` master volume and `KNOB3` is spare.
+
+The default group values are unity volume and centre pan (50%). The page, the
+FX mode and the twelve group values are part of the settings record.
+
 ## Implementation reference
 
-The splash, idle screen, key detail view and PRESETS overlay are implemented
-in `kr-1/kr1_display.c`; the white-key/A-B-C/PRESETS gestures are in
-`kr-1/kr1_module.c`. Keep this document in sync when the screen layout or
-behaviour changes.
+The splash, idle screen, mixer pages, knob focus view, key detail view and
+PRESETS overlay are implemented in `kr-1/kr1_display.c`; the page/FX/knob and
+white-key/A-B-C/PRESETS gestures are in `kr-1/kr1_module.c`. Keep this document
+in sync when the screen layout or behaviour changes.
