@@ -12,3 +12,8 @@ Swing-note symbols
   Noto Music's quarter-note glyphs with the beams drawn by
   kr-1/tools/make_note_icons.py. Only the RGB565 bitmaps are shipped;
   the font is not part of this module.
+
+Bitmap font
+  DejaVu Sans Mono (Bitstream Vera licence) rasterized to 1 bpp at 9 px
+  regular/bold and 20 px bold by kr-1/tools/gen_font.py. Only the generated
+  glyph bitmaps are shipped; the font itself is not.

@@ -3,9 +3,9 @@
  * snapshot of the KR-1 module.
  *
  * libkrypton is not thread-safe: every setter and krypton_process() must run
- * on one thread. UI events therefore only post a request; render() applies it
- * at the start of the next block. The pattern view is published in the other
- * direction, and only while the transport runs. */
+ * on one thread. UI events therefore only enqueue a request; render() applies
+ * them at the start of the next block. The pattern view is published in the
+ * other direction, and only while the transport runs. */
 #ifndef KR1_MAILBOX_H
 #define KR1_MAILBOX_H
 
@@ -20,11 +20,14 @@ enum {
     KR1_REQ_RHYTHM,
     KR1_REQ_TEMPO,
     KR1_REQ_SWING,
-    KR1_REQ_SWING_MODE
+    KR1_REQ_SWING_MODE,
+    KR1_REQ_MASTER,
+    KR1_REQ_GROUP_VOLUME,
+    KR1_REQ_GROUP_PAN,
+    KR1_REQ_INTRO_FILL
 };
 
 typedef struct kr1_request {
-    volatile uint32_t seq;
     volatile uint32_t kind;
     volatile int32_t a;
     volatile int32_t b;
@@ -47,10 +50,11 @@ typedef struct kr1_snapshot {
     uint32_t step_voices[KRYPTON_PATTERN_MAX_STEPS];
 } kr1_snapshot_t;
 
+void kr1_request_reset(void);
 void kr1_request_post(uint32_t kind, int32_t a, int32_t b);
 int kr1_request_take(kr1_request_t *out);
 
-void kr1_snapshot_clear(void);
+void kr1_snapshot_clear(uint32_t group, uint32_t variation);
 void kr1_snapshot_publish(const struct krypton_pattern_view *view);
 int kr1_snapshot_take(kr1_snapshot_t *out);
 

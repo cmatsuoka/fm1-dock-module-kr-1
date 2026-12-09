@@ -3,51 +3,74 @@
 
 #include "kr1_mailbox.h"
 
-/* A sequence counter makes each record a seqlock: the writer makes it odd,
- * writes the fields, then makes it even; the reader retries if the sequence
- * changed under it. The audio interrupt is the only reader of requests and
- * the only writer of snapshots. */
-static kr1_request_t request;
+/* A small single-producer / single-consumer ring: ui() is the only writer of
+ * `head` and render() is the only reader of requests and writer of `tail`.
+ * The audio interrupt preempts the main loop, so each side sees the other's
+ * index only after it was published with the barriers below. Monotonic
+ * 32-bit indices make the full/empty tests wrap-safe. Every posted record is
+ * applied: a knob detent and a START posted in the same audio block both
+ * survive.
+ *
+ * The pattern view snapshot keeps the seqlock: the writer makes
+ * `snapshot_seq` odd, writes the fields, then makes it even; the reader
+ * retries if the sequence changed under it. */
+#define KR1_REQ_QUEUE 8u
+
+static kr1_request_t request_ring[KR1_REQ_QUEUE];
+static volatile uint32_t request_head;
+static volatile uint32_t request_tail;
 static kr1_snapshot_t snapshot;
 static volatile uint32_t snapshot_seq;
 
+void kr1_request_reset(void)
+{
+    request_head = 0u;
+    request_tail = 0u;
+    request_ring[0].kind = KR1_REQ_NONE;
+}
+
 void kr1_request_post(uint32_t kind, int32_t a, int32_t b)
 {
-    uint32_t seq = request.seq;
+    uint32_t h = request_head;
+    kr1_request_t *r;
 
-    request.seq = seq + 1u;
+    if (h - request_tail >= KR1_REQ_QUEUE)
+        return;                                /* a full ring can only lose knobs, never wait */
+    r = &request_ring[h % KR1_REQ_QUEUE];
+    r->kind = kind;
+    r->a = a;
+    r->b = b;
     __asm__ volatile("" ::: "memory");
-    request.kind = kind;
-    request.a = a;
-    request.b = b;
-    __asm__ volatile("" ::: "memory");
-    request.seq = seq + 2u;
+    request_head = h + 1u;
 }
 
 int kr1_request_take(kr1_request_t *out)
 {
-    uint32_t seq = request.seq;
+    const kr1_request_t *r;
+    uint32_t t = request_tail;
 
-    if (seq & 1u)
+    if (request_head == t)
         return 0;
-    out->kind = request.kind;
-    out->a = request.a;
-    out->b = request.b;
+    r = &request_ring[t % KR1_REQ_QUEUE];
+    out->kind = r->kind;
+    out->a = r->a;
+    out->b = r->b;
     __asm__ volatile("" ::: "memory");
-    return request.seq == seq;
+    request_tail = t + 1u;
+    return 1;
 }
 
-void kr1_snapshot_clear(void)
+void kr1_snapshot_clear(uint32_t group, uint32_t variation)
 {
     uint32_t i;
     uint32_t seq = snapshot_seq;
 
     snapshot_seq = seq + 1u;
     __asm__ volatile("" ::: "memory");
-    snapshot.group = KRYPTON_GROUP_1_WALTZ;
-    snapshot.variation = KRYPTON_VARIATION_A;
-    snapshot.group_buttons = 1u;
-    snapshot.variation_buttons = KRYPTON_VARIATION_A;
+    snapshot.group = group;
+    snapshot.variation = variation;
+    snapshot.group_buttons = group < KRYPTON_RHYTHM_GROUP_COUNT ? (1u << group) : 0u;
+    snapshot.variation_buttons = variation;
     snapshot.step_count = 0u;
     snapshot.beats_per_measure = 0u;
     snapshot.intro_available = 0u;

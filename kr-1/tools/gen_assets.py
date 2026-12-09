@@ -141,7 +141,10 @@ def load_note(path: Path, out_h: int, background: tuple[int, int, int]) -> Image
 
 def c_array(name: str, im: Image.Image) -> str:
     data = im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata()
+    # blit() sends the array's bytes as the panel takes them (high byte
+    # first), so store each pixel byte-swapped for the little-endian target.
     px = [rgb565(r, g, b) for r, g, b in data]
+    px = [((p >> 8) | ((p & 0xFF) << 8)) for p in px]
     lines = []
     for i in range(0, len(px), 12):
         lines.append("    " + ", ".join(f"0x{v:04x}u" for v in px[i:i + 12]) + ",")
@@ -171,9 +174,10 @@ def main():
     a = ap.parse_args()
 
     black = (0, 0, 0)
-    logo = render_logo(a.logo, a.logo_height, black)
-    straight = load_note(a.straight, a.note_height, black)
-    swung = load_note(a.swung, a.note_height, black)
+    panel = (54, 55, 47)                # HB_RGB(54, 55, 47), the KR-1 screen face
+    logo = render_logo(a.logo, a.logo_height, panel)
+    straight = load_note(a.straight, a.note_height, panel)
+    swung = load_note(a.swung, a.note_height, panel)
 
     write_header(a.out / "kr_logo.h", "KR logo", [("KR_LOGO", "kr_logo", logo)])
     write_header(a.out / "kr_notes.h", "swing-note symbols",

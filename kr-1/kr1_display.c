@@ -4,6 +4,7 @@
 #include "hb_module.h"
 #include "kr1_assets.h"
 #include "kr1_display.h"
+#include "kr1_font.h"
 #include "kr_logo.h"
 
 #define KR1_SPLASH_MS 1000u
@@ -111,6 +112,68 @@ static void text_strip(int32_t x, int32_t y, int32_t w, uint32_t big,
     H->cv_blit(x, y);
 }
 
+static void text_strip_bold(int32_t x, int32_t y, int32_t w, uint32_t big,
+                            const char *s, uint16_t fg, uint16_t bg,
+                            uint32_t align)
+{
+    int32_t tw = H->text_w(big, s) + 1, tx = 0;
+    if (align == 1u)
+        tx = (w - tw) / 2;
+    else if (align == 2u)
+        tx = w - tw;
+    if (tx < 0)
+        tx = 0;
+    H->cv_begin(w, big ? 32 : 16, bg);
+    H->cv_text(tx, 0, big, s, fg);
+    H->cv_text(tx + 1, 0, big, s, fg);
+    H->cv_blit(x, y);
+}
+
+static int32_t font_text_w(const kr1_font_t *f, const char *s)
+{
+    int32_t n = 0;
+    while (s[n])
+        n++;
+    return n * (int32_t)f->w;
+}
+
+static void font_glyphs(int32_t x, int32_t y, const kr1_font_t *f,
+                        const char *s, uint16_t fg)
+{
+    while (*s) {
+        uint32_t ch = (uint8_t)*s++;
+        uint32_t row;
+        const uint8_t *g;
+        if (ch < f->first || ch > f->last)
+            ch = (uint32_t)'?';
+        g = f->data + f->off[ch - f->first];
+        for (row = 0; row < f->h; row++) {
+            uint32_t col;
+            for (col = 0; col < f->w; col++) {
+                if (g[row * f->bpr + (col >> 3)] & (0x80u >> (col & 7u)))
+                    H->cv_pixel(x + (int32_t)col, y + (int32_t)row, fg);
+            }
+        }
+        x += (int32_t)f->w;
+    }
+}
+
+static void font_strip(int32_t x, int32_t y, int32_t w,
+                       const kr1_font_t *f, const char *s,
+                       uint16_t fg, uint16_t bg, uint32_t align)
+{
+    int32_t tw = font_text_w(f, s), tx = 0;
+    if (align == 1u)
+        tx = (w - tw) / 2;
+    else if (align == 2u)
+        tx = w - tw;
+    if (tx < 0)
+        tx = 0;
+    H->cv_begin(w, (int32_t)f->h, bg);
+    font_glyphs(tx, 0, f, s, fg);
+    H->cv_blit(x, y);
+}
+
 static void disc(int32_t cx, int32_t cy, int32_t r, uint16_t c)
 {
     int32_t dy;
@@ -167,9 +230,11 @@ static void draw_splash(void)
         text_strip(0, 52, 240, 1, "KR-1", C_PRINT, C_PANEL, 1);
     }
     H->fill(40, 110, 160, 2, C_ORANGE);
-    text_strip(0, 120, 240, 1, "KR-1", C_PRINT, C_PANEL, 1);
-    text_strip(0, 156, 240, 0, "FOR FM1-DOCK", C_PRINT, C_PANEL, 1);
-    text_strip(0, 180, 240, 0, "powered by libkrypton 0.3.0", C_DIM, C_PANEL, 1);
+    font_strip(0, 120, 240, &kr1_font_20_bold, "KR-1", C_PRINT, C_PANEL, 1);
+    font_strip(0, 156, 240, &kr1_font_9_bold, "FOR FM1-DOCK", C_PRINT,
+               C_PANEL, 1);
+    font_strip(0, 180, 240, &kr1_font_9, "powered by libkrypton 0.3.0", C_DIM,
+               C_PANEL, 1);
 }
 
 static void draw_beat_lamps(uint32_t running, uint32_t beat)
@@ -205,10 +270,11 @@ static void draw_name(uint32_t group, uint32_t vi)
         buf[n++] = (char)('A' + (int32_t)vi);
         buf[n] = 0;
     }
-    tw = H->text_w(0, buf);
+    tw = font_text_w(&kr1_font_20_bold, buf);
     H->fill(0, 24, 240, 30, C_PANEL);
     if (tw <= 232) {
-        text_strip(0, 30, 240, 0, buf, (uint16_t)col, C_PANEL, 1);
+        font_strip(0, 27, 240, &kr1_font_20_bold, buf, (uint16_t)col,
+                   C_PANEL, 1);
     } else {
         /* Two-line fallback for a name that does not fit one line. */
         char a[40], b[40];
@@ -238,10 +304,12 @@ static void draw_status(uint32_t running, uint32_t tempo, uint32_t swing,
 
     H->cv_begin(240, 16, C_PANEL);
     H->cv_text(8, 0, 0, run, running ? C_RED : C_DIM);
+    H->cv_text(9, 0, 0, run, running ? C_RED : C_DIM);
 
     s_uint(t, tempo);
     s_add(t, " BPM");
     H->cv_text(48, 0, 0, t, C_PRINT);
+    H->cv_text(49, 0, 0, t, C_PRINT);
 
     s_copy(t, sw);
     s_uint(t + s_len(t), swing);
@@ -291,7 +359,7 @@ static void draw_keys(uint32_t group, uint32_t vi)
         H->fill(x, y, 32, 24, BTN[c]);
         t[0] = (char)('A' + (int32_t)c);
         t[1] = 0;
-        text_strip(x, y + 4, 32, 0, t, C_KEY, BTN[c], 1);
+        text_strip_bold(x, y + 4, 32, 0, t, C_KEY, BTN[c], 1);
         if (vi == c) {
             H->fill(x - 1, y - 1, 34, 2, C_PRINT);
             H->fill(x - 1, y + 23, 34, 2, C_PRINT);
@@ -319,7 +387,7 @@ static void draw_bottom(uint32_t running, uint32_t mode, uint32_t lamps)
     x = 4;
     y = 188;
     H->fill(x, y, 84, 44, C_BTN);
-    text_strip(x, y + 3, 84, 0, "START/STOP", C_KEY, C_BTN, 1);
+    font_strip(x, y + 4, 84, &kr1_font_9_bold, "START/STOP", C_KEY, C_BTN, 1);
     play_icon(x + 12, y + 21);
     H->fill(x + 66, y + 22, 10, 10, running ? C_RED : C_KEY);
 
@@ -327,19 +395,20 @@ static void draw_bottom(uint32_t running, uint32_t mode, uint32_t lamps)
     H->fill(x, y, 62, 44, C_INTRO_BG);
     disc(x + 8, y + 7, 3, lamps & KRYPTON_LAMP_INTRO ? C_RED : C_LAMP);
     disc(x + 54, y + 7, 3, lamps & KRYPTON_LAMP_FILL_IN ? C_RED : C_LAMP);
-    text_strip(x, y + 15, 62, 0, "INTRO", C_DIM, C_INTRO_BG, 1);
-    text_strip(x, y + 29, 62, 0, "FILL IN", C_DIM, C_INTRO_BG, 1);
+    font_strip(x, y + 15, 62, &kr1_font_9_bold, "INTRO", C_DIM, C_INTRO_BG, 1);
+    font_strip(x, y + 29, 62, &kr1_font_9_bold, "FILL IN", C_DIM,
+               C_INTRO_BG, 1);
 
     x = 162;
     H->fill(x, y, 74, 44, C_INTRO_BG);
-    text_strip(x, y + 2, 74, 0, "SWING", C_DIM, C_INTRO_BG, 1);
+    font_strip(x, y + 2, 74, &kr1_font_9_bold, "SWING", C_DIM, C_INTRO_BG, 1);
     H->fill(x + 4, y + 20, 66, 20, C_KEY);
     {
         uint16_t lc = mode == KRYPTON_SWING_ONLY ? C_A : C_KEY;
         uint16_t rc = mode == KRYPTON_SWING_ALL_RHYTHMS ? C_A : C_KEY;
-        text_strip(x + 4, y + 22, 33, 0, "ONLY",
+        font_strip(x + 4, y + 24, 33, &kr1_font_9_bold, "ONLY",
                    mode == KRYPTON_SWING_ONLY ? C_KEY : C_DIM, lc, 1);
-        text_strip(x + 37, y + 22, 33, 0, "ALL",
+        font_strip(x + 37, y + 24, 33, &kr1_font_9_bold, "ALL",
                    mode == KRYPTON_SWING_ALL_RHYTHMS ? C_KEY : C_DIM, rc, 1);
     }
 }
