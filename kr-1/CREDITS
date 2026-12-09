@@ -14,6 +14,10 @@ Swing-note symbols
   the font is not part of this module.
 
 Bitmap font
-  DejaVu Sans Mono (Bitstream Vera licence) rasterized to 1 bpp at 9 px
-  regular/bold and 20 px bold by kr-1/tools/gen_font.py. Only the generated
-  glyph bitmaps are shipped; the font itself is not.
+  Small labels: Determination by anonymous-1438277 / Lucca Cedro,
+  licensed CC BY 3.0, rasterized to 1 bpp at its native 12 px size and
+  cropped to a 13 px cell by kr-1/tools/gen_font.py. Display text:
+  DejaVu Sans Mono (Bitstream Vera licence) rasterized to 1 bpp at
+  20 px bold by the same script. The Determination source TTF and its
+  licence files are in kr-1/tools/fonts; only generated glyph bitmaps are
+  used by the module.

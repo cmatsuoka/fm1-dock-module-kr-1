@@ -21,7 +21,7 @@ screen and receives keys and buttons.
 - Panel: 240 x 240, RGB565.
 - Fonts: the host API provides 16 px and 32 px bitmap fonts. The official
   KR-1 design uses the host 16 px font for mid-size text and custom 1 bpp
-  glyphs for 9 px labels and 20 px bold display values. All are ASCII
+  glyphs for the small labels and 20 px bold display values. All are ASCII
   32..126; avoid symbols such as a middle dot, which would render as `?`.
 - Canvas: at most 240 x 96 pixels. Use it for static art and text strips,
   then blit the result.
@@ -63,17 +63,18 @@ and the active variation use the lighter print-row colours.
 - **Mid-size text** (status line, preset rows, key-detail names, headers and
   captions): the host's 16 px module font.
 - **Small labels** (knob tick labels, `START/STOP`, `INTRO`/`FILL IN`,
-  `SWING`, `ONLY`/`ALL`): a custom 9 px 1 bpp bitmap font, regular and bold,
-  rasterized from DejaVu Sans Mono.
-- **Display text** (rhythm name and variation, knob values, splash `KR-1`):
-  a custom 20 px bold 1 bpp bitmap font from DejaVu Sans Mono.
+  `SWING`, `ONLY`/`ALL`): a custom 1 bpp bitmap font, rasterized from
+  Determination at its native 12 px size and cropped to a 13 px cell.
+- **Display text** (rhythm name, knob values, splash `KR-1`): a custom
+  20 px bold 1 bpp bitmap font from DejaVu Sans Mono.
 - The host 16 px font has one weight. Bold mid-size text (`RUN`/`STOP`, BPM,
   A/B/C letters, headers and captions) is drawn twice with a 1 px offset.
-- The three custom variants cost about **7.2 KiB** of flash
-  (9 px regular, 9 px bold, 20 px bold); the host font adds no glyph data.
+- The three custom variants cost about **10.1 KiB** of flash
+  (small regular, small bold, 20 px bold); the host font adds no glyph data.
   Drawing them into the host canvas adds no module RAM.
 - The glyph data is generated into `kr-1/kr1_font.h` by
-  `kr-1/tools/gen_font.py`; do not hand-edit it.
+  `kr-1/tools/gen_font.py`; do not hand-edit it. The small glyphs are
+  proportional, with a per-glyph advance table.
 - Custom glyphs are 1 bpp: hard edges, with no alpha channel or
   antialiasing.
 
@@ -120,7 +121,9 @@ From top to bottom:
 ### Rhythm name
 
 - Always visible, including under overlays.
-- Show the selected group and variation, for example `RUMBA B`.
+- Show the selected rhythm name without an A/B/C suffix, for example `RUMBA`
+  rather than `RUMBA B`. The variation is conveyed by the print-row colour
+  and the A/B/C strip.
 - Use the variation's print-row colour: A orange, B cream, C green.
 - Use the 20 px bold display font; wrap to two lines if the name does not
   fit. Never hide the name behind an overlay.
@@ -158,8 +161,8 @@ mode text is dimmer than the BPM.
 - Draw it on the first `draw()` pass of a module start.
 - Use the rasterized KR logo, centred, with the text:
   - `KR-1` (20 px bold display font)
-  - `FOR FM1-DOCK` (9 px small font)
-  - `powered by libkrypton 0.3.0` (9 px small font)
+  - `FOR FM1-DOCK` (small font)
+  - `powered by libkrypton 0.3.0` (small font)
 - Hold for about 1 to 1.5 seconds. It must be non-blocking: keep rendering
   audio and do not delay `init()`.
 - Fade or clear to the idle screen; no animation framework is needed.
@@ -238,7 +241,7 @@ with its pointer and tick marks, a caption and the current value.
 
 ### Scale labels
 
-- Tick labels use the 9 px small font.
+- Tick labels use the small font.
 - **TEMPO**: `SLOW`, `1` ... `9`, `FAST` at the first, intermediate and last
   positions. End labels are a little larger than the numbers.
 - **VOLUME**: `MIN` and `MAX` at the first and last positions.
@@ -312,8 +315,9 @@ mock-ups and this document disagree, this document wins.
 
 ## Mixer pages
 
-`SEL` cycles MAIN -> VOL 1 -> VOL 2 -> MAIN. On the volume pages the rhythm-key
-bed is replaced by:
+`SEL` cycles MAIN -> VOL 1 -> VOL 2 -> MAIN. `HOME` returns to MAIN from any
+mixer page or overlay on a short press; holding it for 1.5 s opens the host's
+module picker. On the volume pages the rhythm-key bed is replaced by:
 
 - a small page/mode header, `VOL 1 - INSTRUMENTS VOLUME` or
   `VOL 2 - INSTRUMENTS PAN`;

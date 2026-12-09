@@ -479,7 +479,12 @@ static void ui(uint32_t ev, int32_t arg)
         detail_active = 0u;
         presets_active = 0u;
         focus_kind = KR1_FOCUS_NONE;
-        if (id == HB_BTN_PLAY) {
+        if (id == HB_BTN_HOME) {
+            /* HOME is ours on a short press; a 1.5 s hold alone is the host's
+             * module picker. Return to the rhythm-key page from any view. */
+            set.page = 0u;
+            mark_dirty();
+        } else if (id == HB_BTN_PLAY) {
             run_want = !run_want;
             kr1_request_post(run_want ? KR1_REQ_START : KR1_REQ_STOP, 0, 0);
             H->led(HB_BTN_PLAY, run_want ? 1u : 0u);
