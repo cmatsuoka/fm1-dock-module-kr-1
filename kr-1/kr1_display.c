@@ -310,15 +310,10 @@ static void draw_beat_lamps(uint32_t running, uint32_t beat)
     H->fill(0, 0, 240, 24, C_PANEL);
     for (i = 0; i < 8u; i++) {
         int32_t x = 24 + (int32_t)i * 27, y = 12;
-        if (running && i == beat) {
+        if (running && i == beat)
             disc(x, y, 6, C_RED);
-        } else if (i == 0u) {
-            disc(x, y, 6, C_RED);
-            disc(x, y, 4, C_PANEL);
-            disc(x, y, 2, C_LAMP);
-        } else {
+        else
             disc(x, y, 5, C_LAMP);
-        }
     }
 }
 

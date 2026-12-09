@@ -35,7 +35,7 @@ typedef struct kr1_settings {
     uint8_t master_pct;
     uint8_t group_vol_pct[KRYPTON_VOLUME_GROUP_COUNT];
     uint8_t group_pan_pct[KRYPTON_VOLUME_GROUP_COUNT];
-    uint8_t page;                               /* 0 main, 1 VOL 1, 2 VOL 2 */
+    uint8_t page;                               /* 0 main, 1 VOL 1, 2 VOL 2; session view */
     uint8_t fx_mode;                            /* 0 VOLUME, 1 PAN */
     uint8_t pad[1];
 } kr1_settings_t;

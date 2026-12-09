@@ -314,6 +314,9 @@ static int init(const hb_host_t *h)
     kr1_arena_reset();
     kr1_request_reset();
     (void)kr1_settings_load(H, &set);
+    /* The mixer page is a session view, not something to restore: a module
+     * start always shows the rhythm keys. */
+    set.page = 0u;
 
     ctx = krypton_create_context(KR1_SAMPLE_RATE);
     if (!ctx) {

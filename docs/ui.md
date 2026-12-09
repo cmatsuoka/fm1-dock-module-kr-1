@@ -113,7 +113,6 @@ From top to bottom:
 
 - One lamp per beat, using `floor(step / 4) % 8` from the published pattern
   view. This works for 3/4, 4/4, 5/4 and the intro/fill figures.
-- The first beat of the measure is visually distinct.
 - Update the lamps only when the beat changes, not every frame.
 - While the transport is stopped, do not poll the pattern view or refresh the
   lamps.
@@ -329,8 +328,9 @@ transport row stays at the bottom. `FX` cycles only VOLUME -> PAN on these
 pages. `KNOB4` is the tempo on every page; on the main page `KNOB1` is swing,
 `KNOB2` master volume and `KNOB3` is spare.
 
-The default group values are unity volume and centre pan (50%). The page, the
-FX mode and the twelve group values are part of the settings record.
+The default group values are unity volume and centre pan (50%). The FX mode
+and the twelve group values are part of the settings record. The mixer page is
+a session view: the module always starts on MAIN.
 
 ## Implementation reference
 
