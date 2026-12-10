@@ -28,7 +28,8 @@ screen and receives keys and buttons.
 - `blit()` reads from RAM and sends bytes as the panel takes them (RGB565,
   high byte first). Generated pixel arrays are byte-swapped for this.
 - No PNG/JPEG/SVG decoder, no alpha blending and no image loader. Rasterize
-  pictures at build time with `kr-1/tools/gen_assets.py`.
+  pictures offline with `kr-1/tools/gen_assets.py`. The generated headers
+  are committed; no build step regenerates them (see `scripts/gen-assets.sh`).
 - Draw dirty regions only. A full 240 x 240 repaint is 115 KiB over SPI; do
   not do it per frame.
 
@@ -73,8 +74,9 @@ and the active variation use the lighter print-row colours.
   (small regular, small bold, 20 px bold); the host font adds no glyph data.
   Drawing them into the host canvas adds no module RAM.
 - The glyph data is generated into `kr-1/kr1_font.h` by
-  `kr-1/tools/gen_font.py`; do not hand-edit it. The small glyphs are
-  proportional, with a per-glyph advance table.
+  `kr-1/tools/gen_font.py` and committed; no build step regenerates it. Use
+  `scripts/gen-assets.sh` when the fonts change; do not hand-edit the header.
+  The small glyphs are proportional, with a per-glyph advance table.
 - Custom glyphs are 1 bpp: hard edges, with no alpha channel or
   antialiasing.
 
@@ -331,6 +333,21 @@ pages. `KNOB4` is the tempo on every page; on the main page `KNOB1` is swing,
 The default group values are unity volume and centre pan (50%). The FX mode
 and the twelve group values are part of the settings record. The mixer page is
 a session view: the module always starts on MAIN.
+
+## Asset regeneration
+
+The build compiles the committed generated headers (`kr_logo.h`,
+`kr_notes.h`, `kr1_font.h`); it never rasterizes art or runs a font/glyph
+generator. Regenerate the headers by hand when the art or fonts change:
+
+```sh
+./scripts/gen-assets.sh
+```
+
+The PNGs are the original raster art. Recreating them from Noto Music is a
+separate optional step (`kr-1/tools/make_note_icons.py`, needs
+`NOTO_MUSIC_FONT`) followed by `./scripts/gen-assets.sh`. Commit the PNGs and
+the regenerated headers together. Never hand-edit the generated headers.
 
 ## Implementation reference
 

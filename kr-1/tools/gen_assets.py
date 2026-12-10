@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Generate the KR-1 module's RGB565 picture headers.
 
-    python3 kr-1/tools/gen_assets.py
+    python3 kr-1/tools/gen_assets.py        # or ./scripts/gen-assets.sh
 
-The module has no PNG/SVG decoder. This script rasterizes the kr79 KR logo
-and the two Noto Music swing-note bitmaps at build time and writes
-kr_logo.h / kr_notes.h as RGB565 C data. Only Pillow is required.
+The module has no PNG/SVG decoder. This is an offline tool, not part of the
+build: the generated headers are committed and the build compiles them as-is
+(no Pillow needed). Run it when the art changes; it rasterizes the kr79 KR
+logo and the two swing-note PNGs and writes kr_logo.h / kr_notes.h as RGB565
+C data. Only Pillow is required.
 
 The logo SVG uses only M/L/H/V/Z absolute path commands, so it is rasterized
 here without a general SVG library. The note bitmaps are already rasterized

@@ -7,7 +7,8 @@ Rasterizes Determination at its native 12 px bitmap size for the small
 labels and DejaVu Sans Mono at 20 px bold for the display text, thresholds
 each glyph to 1 bpp and writes kr1_font.h. The small font crops its line box
 to a 13 px cell so the label layout is preserved; the glyphs are
-proportional. Only the generated bitmap data is used at build time.
+proportional. This is an offline tool: the generated header is committed and
+the build compiles it as-is.
 """
 from __future__ import annotations
 
