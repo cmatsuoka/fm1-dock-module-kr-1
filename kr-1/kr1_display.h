@@ -40,4 +40,11 @@ void kr1_display_reset(const hb_host_t *h);
 void kr1_display_draw(const kr1_settings_t *s, const kr1_snapshot_t *snap,
                       const kr1_view_t *view, uint32_t full);
 
+#ifdef KR1_TEST
+/* Hooks for the host-side display tests. */
+extern int kr1_test_logo_missing;
+const char *kr1_focus_label(uint32_t kind, uint32_t group, uint32_t fx,
+                            uint32_t i, uint32_t *big);
+#endif
+
 #endif /* KR1_DISPLAY_H */

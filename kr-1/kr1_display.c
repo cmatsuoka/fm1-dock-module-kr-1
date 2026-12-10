@@ -53,6 +53,10 @@ static uint32_t c_gp0, c_gp1, c_gp2, c_gp3, c_gp4, c_gp5;
 static uint16_t logo_ram[KR_LOGO_W * KR_LOGO_H];
 static uint32_t logo_w, logo_h, logo_ready;
 
+#ifdef KR1_TEST
+int kr1_test_logo_missing;
+#endif
+
 static const char *const GROUP_NAME[16][3] = {
     { "WALTZ", "JAZZ WALTZ", "ROCK WALTZ" },
     { "BALLAD 1", "BALLAD 2", "BALLAD 3" },
@@ -293,6 +297,10 @@ static void stage_logo(void)
 
     if (logo_ready)
         return;
+#ifdef KR1_TEST
+    if (kr1_test_logo_missing)
+        return;
+#endif
     p = kr1_logo_bitmap(&w, &h);
     if (!p || w == 0u || h == 0u || w * h > sizeof logo_ram / sizeof logo_ram[0])
         return;
@@ -973,6 +981,14 @@ static const char *focus_label(uint32_t kind, uint32_t group, uint32_t fx,
         return 0;
     }
 }
+
+#ifdef KR1_TEST
+const char *kr1_focus_label(uint32_t kind, uint32_t group, uint32_t fx,
+                            uint32_t i, uint32_t *big)
+{
+    return focus_label(kind, group, fx, i, big);
+}
+#endif
 
 static void draw_focus_labels(uint32_t kind, uint32_t group, uint32_t fx,
                               int32_t cy, uint32_t r)

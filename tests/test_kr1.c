@@ -1,0 +1,751 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Host-side tests for the KR-1 module: the defaults and tapers, the mixer
+ * against a direct libkrypton build, dense-pattern levels, the panel gesture
+ * logic, the knob focus view, the splash and the settings record. The module
+ * code is compiled unchanged; this file supplies the fm1-dock host table. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "hb_module.h"
+#include "krypton.h"
+#include "kr1_display.h"
+#include "kr1_mailbox.h"
+#include "kr1_settings.h"
+
+extern const hb_module_t hb_module;
+
+static int failures;
+
+#define CHECK(cond, ...) do {                                            \
+    if (!(cond)) {                                                       \
+        fprintf(stderr, "FAIL %s:%d: ", __FILE__, __LINE__);             \
+        fprintf(stderr, __VA_ARGS__);                                    \
+        fprintf(stderr, "\n");                                           \
+        failures++;                                                      \
+    }                                                                    \
+} while (0)
+
+/* ---- a recording fm1-dock host --------------------------------------- */
+
+static uint32_t now_ms;
+static uint32_t tick_count;
+static char log_buf[8192];
+static size_t log_len;
+static char text_buf[16384];
+static size_t text_len;
+static uint32_t blit_count, blit_w, blit_h;
+static uint32_t line_total, line_slanted;
+static uint32_t pixel_count;
+static uint8_t save_buf[256];
+static uint32_t save_len;
+static uint32_t host_rand_state = 1u;
+
+static void append_text(const char *s)
+{
+    size_t n = strlen(s);
+    if (text_len + n + 2u < sizeof text_buf) {
+        memcpy(text_buf + text_len, s, n);
+        text_len += n;
+        text_buf[text_len++] = '\n';
+        text_buf[text_len] = 0;
+    }
+}
+
+static uint32_t host_ms(void) { return now_ms; }
+static uint32_t host_ticks(void) { return tick_count++; }
+
+static void host_log(const char *s)
+{
+    size_t n = strlen(s);
+    if (log_len + n + 2u < sizeof log_buf) {
+        memcpy(log_buf + log_len, s, n);
+        log_len += n;
+        log_buf[log_len++] = '\n';
+        log_buf[log_len] = 0;
+    }
+}
+
+static void host_log_u32(const char *s, uint32_t v)
+{
+    char b[64];
+    snprintf(b, sizeof b, "%s%08x", s, (unsigned)v);
+    host_log(b);
+}
+
+static void host_fill(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
+{
+    (void)x; (void)y; (void)w; (void)h; (void)c;
+}
+
+static void host_text(int32_t x, int32_t y, int32_t w, uint32_t big,
+                      const char *s, uint16_t fg, uint32_t center)
+{
+    (void)x; (void)y; (void)w; (void)big; (void)fg; (void)center;
+    append_text(s);
+}
+
+static void host_cv_begin(int32_t w, int32_t h, uint16_t bg)
+{
+    (void)w; (void)h; (void)bg;
+}
+
+static void host_cv_rect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
+{
+    (void)x; (void)y; (void)w; (void)h; (void)c;
+}
+
+static void host_cv_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                         uint16_t c)
+{
+    (void)x0; (void)x1; (void)c;
+    line_total++;
+    if (y0 != y1)
+        line_slanted++;
+}
+
+static void host_cv_pixel(int32_t x, int32_t y, uint16_t c)
+{
+    (void)x; (void)y; (void)c;
+    pixel_count++;
+}
+
+static void host_cv_text(int32_t x, int32_t y, uint32_t big, const char *s,
+                         uint16_t fg)
+{
+    (void)x; (void)y; (void)big; (void)fg;
+    append_text(s);
+}
+
+static void host_cv_blit(int32_t x, int32_t y) { (void)x; (void)y; }
+
+static void host_led(uint32_t id, uint32_t on) { (void)id; (void)on; }
+
+static uint32_t host_rand(void)
+{
+    host_rand_state = host_rand_state * 1664525u + 1013904223u;
+    return host_rand_state;
+}
+
+static int host_load(void *p, uint32_t n)
+{
+    if (save_len != n)
+        return -1;
+    memcpy(p, save_buf, n);
+    return 0;
+}
+
+static void host_save(const void *p, uint32_t n)
+{
+    if (n > sizeof save_buf)
+        n = sizeof save_buf;
+    memcpy(save_buf, p, n);
+    save_len = n;
+}
+
+static void host_midi_send(uint32_t st, uint32_t d1, uint32_t d2)
+{
+    (void)st; (void)d1; (void)d2;
+}
+
+static uint32_t host_master(void) { return 0u; }
+
+static void host_blit(int32_t x, int32_t y, int32_t w, int32_t h,
+                      const uint16_t *px)
+{
+    (void)x; (void)y; (void)px;
+    blit_count++;
+    blit_w = (uint32_t)w;
+    blit_h = (uint32_t)h;
+}
+
+static int32_t host_text_w(uint32_t big, const char *s)
+{
+    return (int32_t)strlen(s) * (big ? 16 : 8);
+}
+
+/* kr1_alloc.c is not linked here: the tests let libc provide malloc. */
+void kr1_arena_reset(void) { }
+size_t kr1_arena_used(void) { return 0u; }
+size_t kr1_arena_size(void) { return 0u; }
+
+static const hb_host_t host = {
+    HB_ABI, sizeof(hb_host_t),
+    host_ms, host_ticks, host_log, host_log_u32,
+    host_fill, host_text,
+    host_cv_begin, host_cv_rect, host_cv_line, host_cv_pixel, host_cv_text,
+    host_cv_blit, host_led, host_rand, host_load, host_save, host_midi_send,
+    host_master, host_blit, host_text_w
+};
+
+static void capture_reset(void)
+{
+    text_len = 0u;
+    text_buf[0] = 0;
+    blit_count = blit_w = blit_h = 0u;
+    line_total = line_slanted = pixel_count = 0u;
+}
+
+static int text_has(const char *needle)
+{
+    return strstr(text_buf, needle) != 0;
+}
+
+/* ---- driving the module ---------------------------------------------- */
+
+static const uint8_t GROUP_KEY[16] = {
+    0u, 2u, 4u, 6u, 7u, 9u, 11u, 12u, 14u, 16u, 18u, 19u, 21u, 23u, 24u, 26u
+};
+static const uint8_t ABC_KEY[3] = { 20u, 22u, 25u };
+
+static void module_init_keep(void)
+{
+    capture_reset();
+    now_ms = 0u;
+    CHECK(hb_module.init(&host) == 0, "init failed");
+}
+
+static void module_init(void)
+{
+    save_len = 0u;                             /* start from the factory record */
+    module_init_keep();
+}
+
+static void drain_block(void)
+{
+    int32_t out[512];
+    memset(out, 0, sizeof out);
+    hb_module.render(out, 256u);
+}
+
+static void ui_button(uint32_t id)
+{
+    hb_module.ui(HB_EV_BTN_DOWN | id, 0);
+}
+
+static void ui_encoder(uint32_t id, int32_t arg)
+{
+    hb_module.ui(HB_EV_ENC | id, arg);
+}
+
+static void ui_key_down(uint32_t id)
+{
+    hb_module.ui(HB_EV_KEY_DOWN | id, 100);
+}
+
+static void ui_key_up(uint32_t id)
+{
+    hb_module.ui(HB_EV_KEY_UP | id, 0);
+}
+
+static void take_snapshot(kr1_snapshot_t *s)
+{
+    CHECK(kr1_snapshot_take(s), "snapshot seqlock kept changing");
+}
+
+static void goto_rhythm(uint32_t group, uint32_t variation)
+{
+    uint32_t variation_idx = variation == KRYPTON_VARIATION_C ? 2u
+                             : variation == KRYPTON_VARIATION_B ? 1u : 0u;
+    int idx = (int)(group * 3u + variation_idx);
+    int current = 13 * 3;                       /* the default ROCK 1 A */
+    ui_encoder(HB_ENC_PRESETS, idx - current);
+    drain_block();
+}
+
+static void set_group_controls(uint32_t vol_pct, uint32_t pan_pct)
+{
+    int dv = ((int)vol_pct - 72) / 2;
+    int dp = ((int)pan_pct - 50) / 2;
+    uint32_t k;
+
+    ui_button(HB_BTN_SEL);                     /* MAIN -> VOL 1 */
+    drain_block();
+    for (k = 0u; k < 3u; k++) {
+        if (dv)
+            ui_encoder(HB_ENC_KNOB1 + k, dv);
+    }
+    drain_block();
+    ui_button(HB_BTN_SEL);                     /* VOL 1 -> VOL 2 */
+    drain_block();
+    for (k = 0u; k < 3u; k++) {
+        if (dv)
+            ui_encoder(HB_ENC_KNOB1 + k, dv);
+    }
+    drain_block();
+    ui_button(HB_BTN_FX);                      /* VOLUME -> PAN on VOL 2 */
+    drain_block();
+    for (k = 0u; k < 3u; k++) {
+        if (dp)
+            ui_encoder(HB_ENC_KNOB1 + k, dp);
+    }
+    drain_block();
+    ui_button(HB_BTN_SEL);                     /* VOL 2 -> MAIN */
+    drain_block();
+    ui_button(HB_BTN_SEL);                     /* MAIN -> VOL 1 */
+    drain_block();
+    for (k = 0u; k < 3u; k++) {
+        if (dp)
+            ui_encoder(HB_ENC_KNOB1 + k, dp);
+    }
+    drain_block();
+    ui_button(HB_BTN_SEL);                     /* VOL 1 -> VOL 2 */
+    ui_button(HB_BTN_SEL);                     /* VOL 2 -> MAIN */
+    drain_block();
+}
+
+/* ---- defaults and taper ---------------------------------------------- */
+
+static void test_defaults(void)
+{
+    kr1_settings_t s;
+
+    CHECK(sizeof(kr1_settings_t) <= 240u, "settings record is %u bytes",
+          (unsigned)sizeof s);
+    kr1_settings_defaults(&s);
+    CHECK(s.tempo_bpm == 120u, "default tempo %u", (unsigned)s.tempo_bpm);
+    CHECK(s.swing_pct == 50u, "default swing %u", (unsigned)s.swing_pct);
+    CHECK(s.swing_mode == KRYPTON_SWING_ONLY, "default swing mode");
+    CHECK(s.master_pct == 50u, "default master %u", (unsigned)s.master_pct);
+    CHECK(s.group_vol_pct[0] == 72u, "default group volume %u",
+          (unsigned)s.group_vol_pct[0]);
+    CHECK(s.group_pan_pct[0] == 50u, "default group pan %u",
+          (unsigned)s.group_pan_pct[0]);
+    CHECK(s.rhythm == KRYPTON_RHYTHM_ROCK_1, "default rhythm");
+
+    /* The kr79 defaults: 0.5 swing (2:1), master 2.0, group volume
+     * groupGainFromKnob(0.72), centre pan. */
+    CHECK(kr1_swing_q16(50u) == 32768, "swing half travel %d",
+          (int)kr1_swing_q16(50u));
+    CHECK(kr1_master_q16(50u) == 131072, "master half travel %d",
+          (int)kr1_master_q16(50u));
+    CHECK(kr1_master_q16(100u) == 131072, "master clamps at 2.0");
+    CHECK(kr1_group_volume_q16(72u) == 67948, "group volume 0.72 %d",
+          (int)kr1_group_volume_q16(72u));
+    CHECK(kr1_group_volume_q16(100u) == 131072, "group volume full");
+    CHECK(kr1_group_volume_q16(0u) == 0, "group volume zero");
+    CHECK(kr1_group_pan_q16(50u) == 32768, "pan half travel");
+}
+
+static void test_settings_record(void)
+{
+    kr1_settings_t s, t;
+
+    host_save("x", 0);                         /* no record */
+    save_len = 0u;
+    CHECK(kr1_settings_load(&host, &s) == 0, "empty load should default");
+    CHECK(s.swing_pct == 50u, "empty load did not use defaults");
+
+    kr1_settings_defaults(&s);
+    s.swing_pct = 7u;
+    s.master_pct = 93u;
+    s.group_vol_pct[2] = 11u;
+    kr1_settings_save(&host, &s);
+    CHECK(save_len == sizeof s, "saved %u bytes", (unsigned)save_len);
+    CHECK(kr1_settings_load(&host, &t) == 1, "round trip failed");
+    CHECK(t.swing_pct == 7u && t.master_pct == 93u &&
+          t.group_vol_pct[2] == 11u, "round trip values changed");
+
+    t.version = KR1_SETTINGS_VERSION + 1u;
+    host_save(&t, sizeof t);
+    CHECK(kr1_settings_load(&host, &s) == 0, "version mismatch accepted");
+    CHECK(s.swing_pct == 50u, "version mismatch did not default");
+
+    kr1_settings_defaults(&t);
+    t.swing_pct = 250u;
+    t.master_pct = 250u;
+    t.group_pan_pct[0] = 250u;
+    t.midi_ch = 0u;
+    kr1_settings_sanitize(&t);
+    CHECK(t.swing_pct == 100u && t.master_pct == 100u &&
+          t.group_pan_pct[0] == 100u, "sanitize did not clamp");
+    CHECK(t.midi_ch == 10u, "sanitize did not restore the MIDI channel");
+}
+
+/* ---- golden render against a host libkrypton build ------------------- */
+
+struct render_case {
+    uint32_t group, variation;
+    uint32_t swing, master, volume, pan;
+    const char *name;
+};
+
+static void reference_render(const struct render_case *c, int32_t *dst,
+                             uint32_t blocks)
+{
+    krypton_context ref = krypton_create_context(44100u);
+    int16_t buf[512];
+    uint32_t b, i;
+    uint32_t rhythm = (c->group << 4) | c->variation;
+
+    CHECK(ref != 0, "reference context");
+    if (!ref)
+        return;
+    krypton_select_rhythm(ref, rhythm);
+    krypton_set_tempo(ref, 120u, 0u);
+    krypton_set_swing(ref, kr1_swing_q16(c->swing));
+    krypton_set_swing_mode(ref, KRYPTON_SWING_ONLY);
+    krypton_set_master_volume(ref, kr1_master_q16(c->master));
+    for (i = 0u; i < KRYPTON_VOLUME_GROUP_COUNT; i++) {
+        krypton_set_group_volume(ref, (krypton_volume_group)i,
+                                 kr1_group_volume_q16(c->volume));
+        krypton_set_group_pan(ref, (krypton_volume_group)i,
+                              kr1_group_pan_q16(c->pan));
+    }
+    krypton_stop(ref);
+    krypton_start(ref);
+    for (b = 0u; b < blocks; b++) {
+        krypton_process(ref, buf, 256u);
+        for (i = 0u; i < 512u; i++)
+            dst[b * 512u + i] = buf[i];
+    }
+    krypton_destroy_context(ref);
+}
+
+static void test_golden_render(void)
+{
+    static const struct render_case cases[] = {
+        { 13u, KRYPTON_VARIATION_A, 50u, 50u, 72u, 50u, "ROCK 1 A defaults" },
+        { 3u, KRYPTON_VARIATION_B, 50u, 50u, 72u, 50u, "RUMBA B" },
+        { 8u, KRYPTON_VARIATION_C, 100u, 100u, 100u, 100u, "MARCH C full level" },
+        { 0u, KRYPTON_VARIATION_A, 0u, 0u, 0u, 50u, "WALTZ A silent" },
+    };
+    const uint32_t blocks = 24u;
+    int32_t *got = malloc(blocks * 512u * sizeof *got);
+    int32_t *want = malloc(blocks * 512u * sizeof *want);
+    size_t ci;
+
+    CHECK(got != 0 && want != 0, "golden buffers");
+    if (!got || !want)
+        goto done;
+    for (ci = 0; ci < sizeof cases / sizeof cases[0]; ci++) {
+        const struct render_case *c = &cases[ci];
+        uint32_t i;
+        int first = -1;
+
+        module_init();
+        goto_rhythm(c->group, c->variation);
+        if (c->swing != 50u)
+            ui_encoder(HB_ENC_KNOB1, ((int)c->swing - 50) / 2);
+        if (c->master != 50u)
+            ui_encoder(HB_ENC_KNOB2, ((int)c->master - 50) / 2);
+        drain_block();
+        set_group_controls(c->volume, c->pan);
+        ui_button(HB_BTN_PLAY);
+        memset(got, 0, blocks * 512u * sizeof *got);
+        for (i = 0u; i < blocks; i++) {
+            int32_t out[512];
+            uint32_t k;
+            memset(out, 0, sizeof out);
+            hb_module.render(out, 256u);
+            for (k = 0u; k < 512u; k++)
+                got[i * 512u + k] = out[k];
+        }
+        reference_render(c, want, blocks);
+        for (i = 0u; i < blocks * 512u; i++) {
+            if (got[i] != want[i]) {
+                first = (int)i;
+                break;
+            }
+        }
+        CHECK(first < 0, "%s differs at frame %d: %d != %d",
+              c->name, first < 0 ? -1 : first / 2,
+              first < 0 ? 0 : (int)got[first],
+              first < 0 ? 0 : (int)want[first]);
+        hb_module.release();
+    }
+done:
+    free(got);
+    free(want);
+}
+
+/* ---- level / clipping ------------------------------------------------ */
+
+static void test_levels(void)
+{
+    const uint32_t blocks = 512u;              /* ~3 s */
+    int32_t *pcm = malloc(blocks * 512u * sizeof *pcm);
+    uint32_t i, b;
+    int32_t peak = 0;
+
+    CHECK(pcm != 0, "level buffer");
+    if (!pcm)
+        return;
+    module_init();
+    goto_rhythm(7u, KRYPTON_VARIATION_B);      /* DISCO 5: a dense pattern */
+    ui_encoder(HB_ENC_KNOB2, 25);              /* master to full */
+    drain_block();
+    set_group_controls(100u, 50u);             /* every group at 2x */
+    ui_button(HB_BTN_PLAY);
+    memset(pcm, 0, blocks * 512u * sizeof *pcm);
+    for (b = 0u; b < blocks; b++) {
+        int32_t out[512];
+        memset(out, 0, sizeof out);
+        hb_module.render(out, 256u);
+        for (i = 0u; i < 512u; i++) {
+            pcm[b * 512u + i] = out[i];
+            if (out[i] > peak)
+                peak = out[i];
+            if (-out[i] > peak)
+                peak = -out[i];
+        }
+    }
+    CHECK(peak > 1000, "dense pattern was silent");
+    CHECK(peak <= 32768, "dense pattern reached %d, past 16-bit full scale",
+          (int)peak);
+    hb_module.release();
+    free(pcm);
+}
+
+/* ---- panel gestures -------------------------------------------------- */
+
+static void test_group_masks(void)
+{
+    kr1_snapshot_t s;
+
+    module_init();
+    ui_key_down(GROUP_KEY[5]);
+    ui_key_down(GROUP_KEY[6]);
+    ui_key_down(GROUP_KEY[7]);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.group == 7u, "three held keys resolved to group %u",
+          (unsigned)s.group);
+
+    ui_key_up(GROUP_KEY[7]);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.group == 6u, "after releasing 7, group %u", (unsigned)s.group);
+
+    ui_key_up(GROUP_KEY[6]);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.group == 5u, "after releasing 6, group %u", (unsigned)s.group);
+    hb_module.release();
+}
+
+static void test_abc(void)
+{
+    kr1_snapshot_t s;
+
+    module_init();
+    ui_key_down(ABC_KEY[0]);
+    ui_key_up(ABC_KEY[0]);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.variation == KRYPTON_VARIATION_A, "A latch gave %u",
+          (unsigned)s.variation);
+
+    ui_key_down(ABC_KEY[1]);
+    ui_key_up(ABC_KEY[1]);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.variation == KRYPTON_VARIATION_B, "B latch gave %u",
+          (unsigned)s.variation);
+
+    now_ms += 600u;                            /* a long press releases B */
+    ui_key_down(ABC_KEY[1]);
+    now_ms += 600u;
+    ui_key_up(ABC_KEY[1]);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.variation == KRYPTON_VARIATION_NONE, "long B press gave %u",
+          (unsigned)s.variation);
+
+    module_init();                             /* a chord keeps the highest */
+    ui_key_down(ABC_KEY[0]);
+    ui_key_down(ABC_KEY[2]);
+    ui_key_up(ABC_KEY[0]);
+    ui_key_up(ABC_KEY[2]);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.variation == KRYPTON_VARIATION_C, "A/C chord gave %u",
+          (unsigned)s.variation);
+
+    module_init();                             /* a long C leaves A under it */
+    ui_key_down(ABC_KEY[0]);
+    ui_key_down(ABC_KEY[2]);
+    ui_key_up(ABC_KEY[0]);
+    now_ms += 600u;
+    ui_key_up(ABC_KEY[2]);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.variation == KRYPTON_VARIATION_A, "long C with A held gave %u",
+          (unsigned)s.variation);
+    hb_module.release();
+}
+
+static void test_presets_wrap(void)
+{
+    kr1_snapshot_t s;
+
+    module_init();
+    ui_encoder(HB_ENC_PRESETS, -40);           /* ROCK 1 A (39) -> 47 */
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.group == 15u && s.variation == KRYPTON_VARIATION_C,
+          "wrap back gave group %u variation %u",
+          (unsigned)s.group, (unsigned)s.variation);
+
+    ui_encoder(HB_ENC_PRESETS, 1);             /* 47 -> 0 */
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.group == 0u && s.variation == KRYPTON_VARIATION_A,
+          "wrap forward gave group %u variation %u",
+          (unsigned)s.group, (unsigned)s.variation);
+    hb_module.release();
+}
+
+/* ---- knob focus view ------------------------------------------------- */
+
+static void boot_idle(void)
+{
+    module_init();
+    now_ms = 0u;
+    hb_module.draw(1u);                        /* the splash starts */
+    now_ms = 2000u;
+    hb_module.draw(0u);                        /* leave it for the idle view */
+}
+
+static void focus_draw(void)
+{
+    capture_reset();
+    hb_module.draw(0u);
+}
+
+static void test_focus_view(void)
+{
+    uint32_t big;
+
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_TEMPO, 0u, 0u, 0u, &big), "SLOW") == 0 && big,
+          "tempo start label");
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_TEMPO, 0u, 0u, 10u, &big), "FAST") == 0 && big,
+          "tempo end label");
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_MASTER, 0u, 0u, 0u, &big), "MIN") == 0 && big,
+          "master start label");
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_MASTER, 0u, 0u, 10u, &big), "MAX") == 0 && big,
+          "master end label");
+    CHECK(kr1_focus_label(KR1_FOCUS_SWING, 0u, 0u, 0u, &big) == 0,
+          "swing has no text labels");
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_GROUP, 0u, 0u, 0u, &big), "0") == 0 && big,
+          "volume start label");
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_GROUP, 0u, 0u, 10u, &big), "MAX") == 0 && big,
+          "volume end label");
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_GROUP, 0u, 1u, 0u, &big), "L") == 0 && big,
+          "pan start label");
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_GROUP, 0u, 1u, 10u, &big), "R") == 0 && big,
+          "pan end label");
+
+    boot_idle();
+
+    ui_encoder(HB_ENC_KNOB4, 1);
+    now_ms += 50u;
+    focus_draw();
+    CHECK(line_slanted == 8u, "large knob drew %u slanted lines",
+          (unsigned)line_slanted);
+    CHECK(text_has("TEMPO"), "tempo caption");
+    CHECK(text_has("122 BPM"), "tempo value");
+
+    ui_encoder(HB_ENC_KNOB1, 1);
+    now_ms += 50u;
+    focus_draw();
+    CHECK(line_slanted == 8u, "swing knob drew %u slanted lines",
+          (unsigned)line_slanted);
+    CHECK(text_has("SWING"), "swing caption");
+    CHECK(text_has("SWING 52%"), "swing value");
+
+    ui_encoder(HB_ENC_KNOB2, 1);
+    now_ms += 50u;
+    focus_draw();
+    CHECK(line_slanted == 8u, "master knob drew %u slanted lines",
+          (unsigned)line_slanted);
+    CHECK(text_has("MASTER"), "master caption");
+
+    ui_button(HB_BTN_SEL);                     /* MAIN -> VOL 1 */
+    ui_encoder(HB_ENC_KNOB1, 1);
+    now_ms += 50u;
+    focus_draw();
+    CHECK(line_slanted == 10u, "small knob drew %u slanted lines",
+          (unsigned)line_slanted);
+    CHECK(text_has("INSTRUMENTS VOLUME"), "volume mode header");
+    CHECK(text_has(" - VOLUME"), "volume caption");
+
+    ui_button(HB_BTN_FX);                      /* VOLUME -> PAN */
+    ui_encoder(HB_ENC_KNOB1, 1);
+    now_ms += 50u;
+    focus_draw();
+    CHECK(line_slanted == 10u, "pan knob drew %u slanted lines",
+          (unsigned)line_slanted);
+    CHECK(text_has("INSTRUMENTS PAN"), "pan mode header");
+    CHECK(text_has(" - PAN"), "pan caption");
+    hb_module.release();
+}
+
+/* ---- splash and persistence ----------------------------------------- */
+
+static void test_splash(void)
+{
+    module_init();
+    now_ms = 0u;
+    hb_module.draw(1u);
+    CHECK(blit_count == 1u && blit_w > 0u && blit_h > 0u,
+          "splash logo blit %u", (unsigned)blit_count);
+    CHECK(!text_has("STOP"), "splash drew the idle status");
+    hb_module.draw(1u);
+    CHECK(blit_count == 2u, "splash did not redraw on full");
+
+    now_ms = 1000u;
+    hb_module.draw(0u);
+    CHECK(text_has("STOP"), "idle status after the splash");
+    CHECK(text_has("ONLY"), "idle swing mode after the splash");
+    CHECK(blit_count == 2u, "the splash came back after it finished");
+    hb_module.release();
+
+    module_init();                             /* the text fallback */
+    kr1_test_logo_missing = 1;
+    now_ms = 0u;
+    hb_module.draw(1u);
+    CHECK(blit_count == 0u, "fallback still blitted a logo");
+    CHECK(text_has("KR-1"), "fallback did not draw the module name");
+    kr1_test_logo_missing = 0;
+    hb_module.release();
+}
+
+static void test_persistence(void)
+{
+    save_len = 0u;
+    module_init();
+    ui_encoder(HB_ENC_KNOB1, 25);              /* swing 50 -> 100 */
+    drain_block();
+    hb_module.release();
+    CHECK(save_len > 0u, "release did not save settings");
+
+    module_init_keep();                        /* loads the saved record */
+    now_ms = 0u;
+    hb_module.draw(1u);
+    now_ms = 2000u;
+    hb_module.draw(0u);
+    CHECK(text_has("SWING 100%"), "saved swing not restored");
+    hb_module.release();
+}
+
+int main(void)
+{
+    test_defaults();
+    test_settings_record();
+    test_golden_render();
+    test_levels();
+    test_group_masks();
+    test_abc();
+    test_presets_wrap();
+    test_focus_view();
+    test_splash();
+    test_persistence();
+
+    if (failures) {
+        fprintf(stderr, "%d test(s) failed\n", failures);
+        return 1;
+    }
+    printf("all KR-1 tests passed\n");
+    return 0;
+}
