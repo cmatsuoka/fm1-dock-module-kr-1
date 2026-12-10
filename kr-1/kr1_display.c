@@ -329,17 +329,39 @@ static void draw_splash(void)
                C_DIM, C_PANEL, 1);
 }
 
+static void draw_beat_lamp(uint32_t i, uint32_t lit)
+{
+    int32_t x = 24 + (int32_t)i * 27, y = 12;
+
+    /* Clear the cell first: the lit disc is one pixel larger than the dark
+     * one, so drawing the dark lamp alone would leave a red ring behind. */
+    H->fill(x - 7, y - 7, 14, 14, C_PANEL);
+    if (lit)
+        disc(x, y, 6, C_RED);
+    else
+        disc(x, y, 5, C_LAMP);
+}
+
 static void draw_beat_lamps(uint32_t running, uint32_t beat)
 {
     uint32_t i;
 
     H->fill(0, 0, 240, 24, C_PANEL);
-    for (i = 0; i < 8u; i++) {
-        int32_t x = 24 + (int32_t)i * 27, y = 12;
-        if (running && i == beat)
-            disc(x, y, 6, C_RED);
-        else
-            disc(x, y, 5, C_LAMP);
+    for (i = 0; i < 8u; i++)
+        draw_beat_lamp(i, running && i == beat);
+}
+
+/* Incremental beat-lamp update: on a beat step only the lamp that went dark
+ * and the one that lit are touched, so the whole top strip is not flashed
+ * over the slow panel bus. Used from every view whose strip is already on
+ * screen (the full paints have redrawn it themselves). */
+static void update_beat_lamps(uint32_t running, uint32_t beat)
+{
+    if (running != c_running) {
+        draw_beat_lamps(running, beat);
+    } else if (running && beat != c_beat) {
+        draw_beat_lamp(c_beat, 0u);
+        draw_beat_lamp(beat, 1u);
     }
 }
 
@@ -486,42 +508,69 @@ static void play_icon(int32_t x, int32_t y)
     }
 }
 
+/* The transport row's three state elements, each redrawn on its own so a
+ * beat-rate change never repaints the whole strip on the slow panel bus. */
+static void draw_start_lamp(uint32_t running)
+{
+    H->fill(4 + 66, 188 + 22, 10, 10, running ? C_RED : C_KEY);
+}
+
+static void draw_intro_fill_lamps(uint32_t lamps)
+{
+    const int32_t y = 188;
+
+    H->fill(94 + 4, y + 3, 8, 8, C_INTRO_BG);
+    H->fill(94 + 50, y + 3, 8, 8, C_INTRO_BG);
+    disc(94 + 8, y + 7, 3, lamps & KRYPTON_LAMP_INTRO ? C_RED : C_LAMP);
+    disc(94 + 54, y + 7, 3, lamps & KRYPTON_LAMP_FILL_IN ? C_RED : C_LAMP);
+}
+
+static void draw_swing_switch(uint32_t mode)
+{
+    const int32_t x = 162, y = 188;
+
+    H->fill(x + 4, y + 20, 66, 20, C_KEY);
+    font_strip(x + 4, y + 24, 33, &kr1_font_small_bold, "ONLY",
+               mode == KRYPTON_SWING_ONLY ? C_KEY : C_DIM,
+               mode == KRYPTON_SWING_ONLY ? C_A : C_KEY, 1);
+    font_strip(x + 37, y + 24, 33, &kr1_font_small_bold, "ALL",
+               mode == KRYPTON_SWING_ALL_RHYTHMS ? C_KEY : C_DIM,
+               mode == KRYPTON_SWING_ALL_RHYTHMS ? C_A : C_KEY, 1);
+}
+
 static void draw_bottom(uint32_t running, uint32_t mode, uint32_t lamps)
 {
-    int32_t x, y;
+    const int32_t y = 188;
 
     H->fill(0, 184, 240, 56, C_PANEL);
 
-    x = 4;
-    y = 188;
-    H->fill(x, y, 84, 44, C_BTN);
-    font_strip(x, y + 4, 84, &kr1_font_small_bold, "START/STOP", C_KEY, C_BTN,
+    H->fill(4, y, 84, 44, C_BTN);
+    font_strip(4, y + 4, 84, &kr1_font_small_bold, "START/STOP", C_KEY, C_BTN,
                1);
-    play_icon(x + 12, y + 21);
-    H->fill(x + 66, y + 22, 10, 10, running ? C_RED : C_KEY);
+    play_icon(4 + 12, y + 21);
+    draw_start_lamp(running);
 
-    x = 94;
-    H->fill(x, y, 62, 44, C_INTRO_BG);
-    disc(x + 8, y + 7, 3, lamps & KRYPTON_LAMP_INTRO ? C_RED : C_LAMP);
-    disc(x + 54, y + 7, 3, lamps & KRYPTON_LAMP_FILL_IN ? C_RED : C_LAMP);
-    font_strip(x, y + 15, 62, &kr1_font_small_bold, "INTRO", C_DIM,
+    H->fill(94, y, 62, 44, C_INTRO_BG);
+    font_strip(94, y + 15, 62, &kr1_font_small_bold, "INTRO", C_DIM,
                C_INTRO_BG, 1);
-    font_strip(x, y + 29, 62, &kr1_font_small_bold, "FILL IN", C_DIM,
+    font_strip(94, y + 29, 62, &kr1_font_small_bold, "FILL IN", C_DIM,
                C_INTRO_BG, 1);
+    draw_intro_fill_lamps(lamps);
 
-    x = 162;
-    H->fill(x, y, 74, 44, C_INTRO_BG);
-    font_strip(x, y + 2, 74, &kr1_font_small_bold, "SWING", C_DIM,
+    H->fill(162, y, 74, 44, C_INTRO_BG);
+    font_strip(162, y + 2, 74, &kr1_font_small_bold, "SWING", C_DIM,
                C_INTRO_BG, 1);
-    H->fill(x + 4, y + 20, 66, 20, C_KEY);
-    {
-        uint16_t lc = mode == KRYPTON_SWING_ONLY ? C_A : C_KEY;
-        uint16_t rc = mode == KRYPTON_SWING_ALL_RHYTHMS ? C_A : C_KEY;
-        font_strip(x + 4, y + 24, 33, &kr1_font_small_bold, "ONLY",
-                   mode == KRYPTON_SWING_ONLY ? C_KEY : C_DIM, lc, 1);
-        font_strip(x + 37, y + 24, 33, &kr1_font_small_bold, "ALL",
-                   mode == KRYPTON_SWING_ALL_RHYTHMS ? C_KEY : C_DIM, rc, 1);
-    }
+    draw_swing_switch(mode);
+}
+
+static void update_bottom(uint32_t running, uint32_t mode, uint32_t lamps)
+{
+    if (running != c_running)
+        draw_start_lamp(running);
+    if (lamps != c_lamps)
+        draw_intro_fill_lamps(lamps);
+    if (mode != c_mode)
+        draw_swing_switch(mode);
 }
 
 /* The mixer pages replace the rhythm-key bed with the page/mode header and
@@ -601,8 +650,7 @@ static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
         draw_idle_full(s, page, group, vi, running, beat, lamps);
         have_drawn = 1u;
     } else {
-        if (running != c_running || beat != c_beat)
-            draw_beat_lamps(running, beat);
+        update_beat_lamps(running, beat);
         if (group != c_group || vi != c_var) {
             draw_name(group, vi);
             if (page == 0u)
@@ -623,8 +671,7 @@ static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
             else
                 draw_keys(group, vi);
         }
-        if (running != c_running || mode != c_mode || lamps != c_lamps)
-            draw_bottom(running, mode, lamps);
+        update_bottom(running, mode, lamps);
     }
 
     c_view = 0u;
@@ -739,8 +786,8 @@ static void draw_detail(const kr1_settings_t *s, const kr1_snapshot_t *snap,
         draw_status(s, running);
         draw_detail_art(detail_group, vi);
         have_drawn = 1u;
-    } else if (running != c_running || beat != c_beat) {
-        draw_beat_lamps(running, beat);
+    } else {
+        update_beat_lamps(running, beat);
     }
 
     c_view = 1u;
@@ -857,8 +904,7 @@ static void draw_presets(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     } else {
         if (group != c_group || vi != c_var)
             draw_name(group, vi);
-        if (running != c_running || beat != c_beat)
-            draw_beat_lamps(running, beat);
+        update_beat_lamps(running, beat);
         if (index != c_presets_index) {
             int32_t old_start = presets_start(c_presets_index);
             int32_t new_start = presets_start(index);
@@ -1136,8 +1182,7 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
         draw_focus_value(kind, s, group);
         have_drawn = 1u;
     } else {
-        if (running != c_running || beat != c_beat)
-            draw_beat_lamps(running, beat);
+        update_beat_lamps(running, beat);
         /* pos is quantized, so several detents share a pointer position; the
          * text still changes. Repaint status/value when the raw value moves. */
         if (raw != c_focus_raw) {
