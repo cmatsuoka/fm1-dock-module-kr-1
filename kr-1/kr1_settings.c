@@ -9,6 +9,34 @@ static uint8_t clamp_pct(uint32_t v)
     return (uint8_t)(v > 100u ? 100u : v);
 }
 
+/* libkrypton's 17-point panel taper, repeated here so the display can report
+ * the swing the engine produces instead of the knob's linear position. */
+static const uint16_t SWING_DISPLACEMENT[17] = {
+    0u, 6214u, 10409u, 13483u, 15861u, 17774u, 19356u, 20694u, 21845u,
+    22851u, 23739u, 24532u, 25246u, 25893u, 26483u, 27025u, 27525u
+};
+
+uint32_t kr1_swing_display_pct(uint32_t pct)
+{
+    uint32_t swing, scaled, index, fraction, displacement;
+
+    if (pct > 100u)
+        pct = 100u;
+    swing = (uint32_t)kr1_swing_q16(pct);
+    scaled = swing * (17u - 1u);
+    index = scaled / 65536u;
+    fraction = scaled % 65536u;
+    displacement = SWING_DISPLACEMENT[index];
+    if (index + 1u < 17u) {
+        uint32_t next = SWING_DISPLACEMENT[index + 1u];
+
+        displacement += (uint32_t)(
+            ((uint64_t)(next - displacement) * fraction + 32768u) / 65536u);
+    }
+    return (uint32_t)((((uint64_t)65536u + displacement) * 100u + 65536u) /
+                      131072u);
+}
+
 void kr1_settings_defaults(kr1_settings_t *s)
 {
     uint32_t g;

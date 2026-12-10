@@ -400,7 +400,7 @@ static void draw_status(const kr1_settings_t *s, uint32_t running)
         s_copy(t, "SWING 2:1");
     } else {
         s_copy(t, "SWING ");
-        s_uint(t + s_len(t), s->swing_pct);
+        s_uint(t + s_len(t), kr1_swing_display_pct(s->swing_pct));
         s_add(t, "%");
     }
     x = 112;
@@ -1040,7 +1040,7 @@ static void draw_focus_value(uint32_t kind, const kr1_settings_t *s,
             s_uint(t, s->tempo_bpm);
             s_add(t, " BPM");
         } else if (kind == KR1_FOCUS_SWING) {
-            s_uint(t, s->swing_pct);
+            s_uint(t, kr1_swing_display_pct(s->swing_pct));
             s_add(t, "%");
         } else {
             s_fixed2(t, (uint32_t)kr1_master_q16(s->master_pct));
@@ -1102,7 +1102,7 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     }
     case KR1_FOCUS_SWING:
         raw = s->swing_pct;
-        pos = (uint32_t)s->swing_pct * 10u / 100u;
+        pos = ((uint32_t)s->swing_pct * 10u + 50u) / 100u;
         break;
     case KR1_FOCUS_MASTER:
         raw = s->master_pct;

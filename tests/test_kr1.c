@@ -317,6 +317,12 @@ static void test_defaults(void)
      * groupGainFromKnob(0.72), centre pan. */
     CHECK(kr1_swing_q16(50u) == 32768, "swing half travel %d",
           (int)kr1_swing_q16(50u));
+    CHECK(kr1_swing_display_pct(0u) == 50u, "straight swing reads %u%%",
+          (unsigned)kr1_swing_display_pct(0u));
+    CHECK(kr1_swing_display_pct(50u) == 67u, "2:1 swing reads %u%%",
+          (unsigned)kr1_swing_display_pct(50u));
+    CHECK(kr1_swing_display_pct(100u) == 71u, "max swing reads %u%%",
+          (unsigned)kr1_swing_display_pct(100u));
     CHECK(kr1_master_q16(50u) == 131072, "master half travel %d",
           (int)kr1_master_q16(50u));
     CHECK(kr1_master_q16(100u) == 131072, "master clamps at 2.0");
@@ -652,7 +658,7 @@ static void test_focus_view(void)
     CHECK(line_slanted == 8u, "swing knob drew %u slanted lines",
           (unsigned)line_slanted);
     CHECK(text_has("SWING"), "swing caption");
-    CHECK(text_has("SWING 52%"), "swing value");
+    CHECK(text_has("SWING 67%"), "swing value");
 
     ui_encoder(HB_ENC_KNOB2, 1);
     now_ms += 50u;
@@ -783,7 +789,7 @@ static void test_persistence(void)
     hb_module.draw(1u);
     now_ms = 2000u;
     hb_module.draw(0u);
-    CHECK(text_has("SWING 100%"), "saved swing not restored");
+    CHECK(text_has("SWING 71%"), "saved swing not restored");
     CHECK(!text_has("INSTRUMENTS VOLUME"), "saved page was restored");
     hb_module.release();
 }

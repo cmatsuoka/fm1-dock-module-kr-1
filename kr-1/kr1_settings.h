@@ -60,6 +60,11 @@ static inline int32_t kr1_swing_q16(uint32_t pct)
     return (int32_t)((pct * 65536u + 50u) / 100u);
 }
 
+/* The swing amount as the first note's share of the eighth-note pair, in
+ * percent: 50% is straight and half travel is the 2:1 triplet (67%). This
+ * follows libkrypton's reverse-log taper, not the linear knob position. */
+uint32_t kr1_swing_display_pct(uint32_t pct);
+
 /* Master knob position -> master Q16 (kr79's masterFromKnob: 0..4x, then the
  * engine clamps to its 2x maximum). */
 static inline int32_t kr1_master_q16(uint32_t pct)
