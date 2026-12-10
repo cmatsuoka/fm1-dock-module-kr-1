@@ -24,7 +24,8 @@ if [ ! -d "$ROOT/vendor/krypton/src" ]; then
 fi
 
 mkdir -p "$OUT"
-"$CC" -std=gnu99 -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -DKR1_TEST \
+"$CC" -std=gnu99 -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
+    -DKR1_TEST -DKRYPTON_RENDER_RING1_BUS -DKRYPTON_RENDER_LTI \
     -I"$FM1_DOCK/firmware/dock" \
     -I"$ROOT/kr-1" \
     -I"$ROOT/vendor/krypton/include" \
