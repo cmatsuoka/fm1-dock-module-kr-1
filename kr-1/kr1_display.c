@@ -112,6 +112,22 @@ static void s_uint(char *d, uint32_t v)
     d[n] = 0;
 }
 
+static void s_fixed2(char *d, uint32_t q16)
+{
+    uint32_t h = (q16 * 100u + 32768u) >> 16;
+    char t[8];
+    uint32_t n = 0;
+    if (h >= 1000u)
+        t[n++] = (char)('0' + h / 1000u % 10u);
+    if (h >= 100u)
+        t[n++] = (char)('0' + h / 100u % 10u);
+    t[n++] = '.';
+    t[n++] = (char)('0' + h / 10u % 10u);
+    t[n++] = (char)('0' + h % 10u);
+    t[n] = 0;
+    s_copy(d, t);
+}
+
 static void text_strip(int32_t x, int32_t y, int32_t w, uint32_t big,
                        const char *s, uint16_t fg, uint16_t bg, uint32_t align)
 {
@@ -998,8 +1014,7 @@ static void draw_focus_value(uint32_t kind, const kr1_settings_t *s,
             s_uint(t, s->swing_pct);
             s_add(t, "%");
         } else {
-            s_uint(t, s->master_pct);
-            s_add(t, "%");
+            s_fixed2(t, (uint32_t)kr1_master_q16(s->master_pct));
         }
         font_strip(0, 204, 240, &kr1_font_display, t, C_PRINT, C_PANEL, 1);
         return;

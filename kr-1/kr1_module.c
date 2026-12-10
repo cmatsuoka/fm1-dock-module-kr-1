@@ -284,17 +284,17 @@ static void apply_request(const kr1_request_t *r)
             krypton_set_swing_mode(ctx, (krypton_swing_mode)r->a);
         break;
     case KR1_REQ_MASTER:
-        krypton_set_master_volume(ctx, kr1_pct_q16((uint32_t)r->a));
+        krypton_set_master_volume(ctx, kr1_master_q16((uint32_t)r->a));
         break;
     case KR1_REQ_GROUP_VOLUME:
         if (r->a >= 0 && r->a < KRYPTON_VOLUME_GROUP_COUNT)
             krypton_set_group_volume(ctx, (krypton_volume_group)r->a,
-                                     kr1_pct_q16((uint32_t)r->b));
+                                     kr1_group_volume_q16((uint32_t)r->b));
         break;
     case KR1_REQ_GROUP_PAN:
         if (r->a >= 0 && r->a < KRYPTON_VOLUME_GROUP_COUNT)
             krypton_set_group_pan(ctx, (krypton_volume_group)r->a,
-                                  kr1_pct_q16((uint32_t)r->b));
+                                  kr1_group_pan_q16((uint32_t)r->b));
         break;
     case KR1_REQ_INTRO_FILL:
         krypton_intro_fill(ctx);
@@ -438,16 +438,16 @@ static void apply_all_settings(void)
         krypton_set_tempo(ctx, 0u, 0u);         /* external clock: the ticks drive */
     else
         krypton_set_tempo(ctx, set.tempo_bpm, set.tempo_frac_q16);
-    krypton_set_swing(ctx, kr1_pct_q16(set.swing_pct));
+    krypton_set_swing(ctx, kr1_swing_q16(set.swing_pct));
     krypton_set_swing_mode(ctx, set.swing_mode == KRYPTON_SWING_ALL_RHYTHMS
                                      ? KRYPTON_SWING_ALL_RHYTHMS
                                      : KRYPTON_SWING_ONLY);
-    krypton_set_master_volume(ctx, kr1_pct_q16(set.master_pct));
+    krypton_set_master_volume(ctx, kr1_master_q16(set.master_pct));
     for (g = 0; g < KRYPTON_VOLUME_GROUP_COUNT; g++) {
         krypton_set_group_volume(ctx, (krypton_volume_group)g,
-                                 kr1_pct_q16(set.group_vol_pct[g]));
+                                 kr1_group_volume_q16(set.group_vol_pct[g]));
         krypton_set_group_pan(ctx, (krypton_volume_group)g,
-                              kr1_pct_q16(set.group_pan_pct[g]));
+                              kr1_group_pan_q16(set.group_pan_pct[g]));
     }
 }
 
@@ -841,7 +841,7 @@ static void ui(uint32_t ev, int32_t arg)
                 if ((uint8_t)v != set.swing_pct) {
                     set.swing_pct = (uint8_t)v;
                     kr1_request_post(KR1_REQ_SWING,
-                                     kr1_pct_q16((uint32_t)v), 0);
+                                     kr1_swing_q16((uint32_t)v), 0);
                     mark_dirty();
                 }
             } else if (id == HB_ENC_KNOB2) {   /* master volume */

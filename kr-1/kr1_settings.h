@@ -12,14 +12,14 @@
 #include "krypton.h"
 
 #define KR1_SETTINGS_MAGIC 0x314b524bu          /* "KRK1" in the record's bytes */
-#define KR1_SETTINGS_VERSION 2u
+#define KR1_SETTINGS_VERSION 3u
 
 #define KR1_DEFAULT_RHYTHM KRYPTON_RHYTHM_ROCK_1
 #define KR1_DEFAULT_TEMPO 120u
-#define KR1_DEFAULT_SWING_PCT 34u
+#define KR1_DEFAULT_SWING_PCT 50u
 #define KR1_DEFAULT_SWING_MODE KRYPTON_SWING_ONLY
-#define KR1_DEFAULT_MASTER_PCT 80u
-#define KR1_DEFAULT_GROUP_VOLUME_PCT 100u
+#define KR1_DEFAULT_MASTER_PCT 50u
+#define KR1_DEFAULT_GROUP_VOLUME_PCT 72u
 #define KR1_DEFAULT_GROUP_PAN_PCT 50u
 #define KR1_DEFAULT_PAGE 0u
 #define KR1_DEFAULT_FX_MODE 0u
@@ -45,10 +45,44 @@ typedef struct kr1_settings {
     uint8_t midi_ch;                            /* 1..16 note channel (default 10) */
 } kr1_settings_t;
 
+/* The stored values are knob positions in percent, matching the kr79 panel.
+ * Swing and pan are linear; the master and group volumes use the same tapers
+ * the kr79 UI applies, so the defaults sound the same on both machines. */
+
 /* 0..100 percent to Q16, rounded down; 100 is exactly 1.0. */
 static inline int32_t kr1_pct_q16(uint32_t pct)
 {
     return (int32_t)(pct * 65536u / 100u);
+}
+
+/* Swing knob position -> krypton's swing amount. libkrypton applies the
+ * panel's reverse-log taper itself, so half travel is the 2:1 triplet. */
+static inline int32_t kr1_swing_q16(uint32_t pct)
+{
+    return (int32_t)((pct * 65536u + 50u) / 100u);
+}
+
+/* Master knob position -> master Q16 (kr79's masterFromKnob: 0..4x, then the
+ * engine clamps to its 2x maximum). */
+static inline int32_t kr1_master_q16(uint32_t pct)
+{
+    int32_t v = (int32_t)((pct * 4u * 65536u + 50u) / 100u);
+    return v > 2 * 65536 ? 2 * 65536 : v;
+}
+
+/* Group volume knob position -> gain Q16 (kr79's groupGainFromKnob: the
+ * square of the position, up to 2x at full travel). */
+static inline int32_t kr1_group_volume_q16(uint32_t pct)
+{
+    if (pct > 100u)
+        pct = 100u;
+    return (int32_t)((pct * pct * 2u * 65536u + 5000u) / 10000u);
+}
+
+/* Group pan knob position -> pan Q16, centred at half travel. */
+static inline int32_t kr1_group_pan_q16(uint32_t pct)
+{
+    return (int32_t)((pct * 65536u + 50u) / 100u);
 }
 
 void kr1_settings_defaults(kr1_settings_t *s);

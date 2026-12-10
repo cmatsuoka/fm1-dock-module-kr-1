@@ -196,7 +196,7 @@ The status line is large enough to read at a glance. Tempo is emphasised, for
 example:
 
 ```text
-STOP   120 BPM   SWING 34%   ONLY
+STOP   120 BPM   SWING 50%   ONLY
 ```
 
 Running/stopped must be visible, and the BPM must not be a footnote. Swing and
@@ -326,8 +326,9 @@ bold display font. The caption must be unambiguous, for example:
 
 ```text
 TEMPO - 120 BPM
-SWING - 34%
-HI-HAT - VOLUME - 80%
+SWING - 50%
+MASTER - 2.00
+HI-HAT - VOLUME - 72%
 TOM / CONGA - PAN - CENTER
 ```
 
@@ -397,9 +398,11 @@ transport row stays at the bottom. `FX` cycles only VOLUME -> PAN on these
 pages. `KNOB4` is the tempo on every page; on the main page `KNOB1` is swing,
 `KNOB2` master volume and `KNOB3` is spare.
 
-The default group values are unity volume and centre pan (50%). The FX mode
-and the twelve group values are part of the settings record. The mixer page is
-a session view: the module always starts on MAIN.
+The defaults match the kr79 panel: swing and master at half travel (the
+classic 2:1 cadence and the 2.00 master balance point), group-volume knobs at
+72% of travel (kr79's `groupGainFromKnob(0.72)`, just over unity) and centre
+pan (50%). The FX mode and the twelve group values are part of the settings
+record. The mixer page is a session view: the module always starts on MAIN.
 
 ## Asset regeneration
 
