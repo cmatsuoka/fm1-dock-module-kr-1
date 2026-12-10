@@ -25,7 +25,6 @@ void kr1_settings_defaults(kr1_settings_t *s)
         s->group_vol_pct[g] = KR1_DEFAULT_GROUP_VOLUME_PCT;
         s->group_pan_pct[g] = KR1_DEFAULT_GROUP_PAN_PCT;
     }
-    s->page = KR1_DEFAULT_PAGE;
     s->fx_mode = KR1_DEFAULT_FX_MODE;
     s->midi_on = KR1_DEFAULT_MIDI_ON;
     s->midi_sync = KR1_DEFAULT_MIDI_SYNC;
@@ -62,8 +61,6 @@ void kr1_settings_sanitize(kr1_settings_t *s)
         s->group_vol_pct[g] = clamp_pct(s->group_vol_pct[g]);
         s->group_pan_pct[g] = clamp_pct(s->group_pan_pct[g]);
     }
-    if (s->page > 2u)
-        s->page = 0u;
     if (s->fx_mode > 1u)
         s->fx_mode = 0u;
     s->midi_on = s->midi_on ? 1u : 0u;

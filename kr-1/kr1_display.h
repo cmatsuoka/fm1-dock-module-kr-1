@@ -24,8 +24,9 @@ enum {
 
 /* Transient screen state owned by the module's main loop: a held-key detail
  * view, the PRESETS browse overlay and the knob focus view. None is persisted;
- * the page and the FX mode live in the settings record. */
+ * the page is a session view and the FX mode lives in the settings record. */
 typedef struct kr1_view {
+    uint32_t page;                              /* 0 main, 1 VOL 1, 2 VOL 2 */
     uint32_t detail_active;
     uint32_t detail_group;                      /* 0..15 */
     uint32_t presets_active;
@@ -34,6 +35,7 @@ typedef struct kr1_view {
     uint32_t focus_group;                       /* 0..5 when focus_kind is KR1_FOCUS_GROUP */
     uint32_t menu_active;                       /* the GLO global/MIDI menu is open */
     uint32_t menu_sel;                          /* 0 MIDI, 1 SYNC, 2 CHANNEL */
+    uint32_t save_notice;                       /* show the SAVED feedback note */
 } kr1_view_t;
 
 void kr1_display_reset(const hb_host_t *h);

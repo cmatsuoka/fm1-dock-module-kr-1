@@ -108,7 +108,9 @@ The other hard buttons keep their documented roles: `PLAY` start/stop,
 back to MAIN, and the knobs and `PRESETS`. The selected rhythm's white key,
 the selected A/B/C black key and the active swing black key stay lit as
 state indicators, whether the transport runs or not; while running, held
-rhythm keys light from the asserted mask. `SAVE` is unused for now.
+rhythm keys light from the asserted mask. `SAVE` writes the settings record
+and shows a brief `SAVED` note on the screen; while the transport runs the
+press is ignored, because a flash write would stall audio.
 
 ## GLOBAL menu (MIDI)
 
@@ -143,10 +145,14 @@ the tempo to the stored value and the internal clock.
 The settings record holds the rhythm and variation, tempo, swing amount and
 mode, master volume and the twelve group volume/pan values, the FX mode and
 the MIDI settings (`MIDI`, `SYNC`, `CHANNEL`).
-It is saved from the main loop about 2 s after the last change, only while
-the transport is stopped, and on `release()` (module switch or power-off): a
-flash erase would stall audio during playback. The mixer page is a session
-view, not part of the restored state.
+The rhythm, tempo and swing amount/mode are written only when `SAVE` is
+pressed; `SAVE` also shows a small `SAVED` note for about 1.5 s. The mixer
+values and the other settings are saved from the main loop about 2 s after
+the last change, only while the transport is stopped, and on `release()`
+(module switch or power-off). Those automatic saves keep the selected
+rhythm, tempo and swing at their last SAVEd values. A flash erase would
+stall audio during playback. The current page is never written to the
+record: it is a session view, and the module always starts on MAIN.
 
 ## Idle / main screen
 

@@ -46,7 +46,7 @@ static uint32_t c_group, c_var, c_running, c_beat, c_tempo, c_swing, c_mode, c_l
 static uint32_t c_ext;
 static uint32_t c_menu_sel, c_midi_on, c_midi_sync, c_midi_ch;
 static uint32_t c_detail_group, c_presets_index;
-static uint32_t c_page, c_fx_mode;
+static uint32_t c_page, c_fx_mode, c_save_notice;
 static uint32_t c_gv0, c_gv1, c_gv2, c_gv3, c_gv4, c_gv5;
 static uint32_t c_gp0, c_gp1, c_gp2, c_gp3, c_gp4, c_gp5;
 
@@ -412,6 +412,18 @@ static void draw_status(const kr1_settings_t *s, uint32_t running)
     H->cv_blit(0, 54);
 }
 
+static void draw_save_notice(void)
+{
+    const int32_t x = 72, y = 71, w = 96, h = 18;
+
+    H->fill(x, y, w, h, C_PANEL_DARK);
+    H->fill(x, y, w, 1, C_ROW_C);
+    H->fill(x, y + h - 1, w, 1, C_ROW_C);
+    H->fill(x, y, 1, h, C_ROW_C);
+    H->fill(x + w - 1, y, 1, h, C_ROW_C);
+    H->text(x, y + 1, w, 0, "SAVED", C_ROW_C, 1);
+}
+
 static void draw_key(int32_t x, int32_t y, uint32_t selected, uint16_t outline)
 {
     H->fill(x, y, KEY_SIZE, KEY_SIZE, C_KEY);
@@ -514,16 +526,16 @@ static void draw_bottom(uint32_t running, uint32_t mode, uint32_t lamps)
 
 /* The mixer pages replace the rhythm-key bed with the page/mode header and
  * the three knob values; the name, status line and beat lamps stay above. */
-static void draw_mixer(const kr1_settings_t *s)
+static void draw_mixer(const kr1_settings_t *s, uint32_t page)
 {
-    uint32_t base = s->page == 2u ? 3u : 0u;
+    uint32_t base = page == 2u ? 3u : 0u;
     uint32_t i;
 
     char hdr[32];
 
     H->fill(0, 90, 240, 92, C_PANEL);
     s_copy(hdr, "VOL ");
-    s_uint(hdr + 4, s->page);
+    s_uint(hdr + 4, page);
     s_add(hdr, s->fx_mode == 1u ? " - INSTRUMENTS PAN"
                                : " - INSTRUMENTS VOLUME");
     text_strip_heavy(0, 94, 240, hdr, C_ROW_A, C_PANEL, 1);
@@ -557,22 +569,23 @@ static void draw_mixer(const kr1_settings_t *s)
     }
 }
 
-static void draw_idle_full(const kr1_settings_t *s, uint32_t group, uint32_t vi,
-                           uint32_t running, uint32_t beat, uint32_t lamps)
+static void draw_idle_full(const kr1_settings_t *s, uint32_t page, uint32_t group,
+                           uint32_t vi, uint32_t running, uint32_t beat,
+                           uint32_t lamps)
 {
     H->fill(0, 0, 240, 240, C_PANEL);
     draw_beat_lamps(running, beat);
     draw_name(group, vi);
     draw_status(s, running);
-    if (s->page != 0u)
-        draw_mixer(s);
+    if (page != 0u)
+        draw_mixer(s, page);
     else
         draw_keys(group, vi);
     draw_bottom(running, s->swing_mode, lamps);
 }
 
 static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
-                      uint32_t full)
+                      uint32_t page, uint32_t full)
 {
     uint32_t group = ((uint32_t)s->rhythm >> 4) & 0x0Fu;
     uint32_t vi = variation_index(s->rhythm);
@@ -585,28 +598,28 @@ static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     uint32_t lamps = snap->lamps;
 
     if (full || !have_drawn || c_view != 0u) {
-        draw_idle_full(s, group, vi, running, beat, lamps);
+        draw_idle_full(s, page, group, vi, running, beat, lamps);
         have_drawn = 1u;
     } else {
         if (running != c_running || beat != c_beat)
             draw_beat_lamps(running, beat);
         if (group != c_group || vi != c_var) {
             draw_name(group, vi);
-            if (s->page == 0u)
+            if (page == 0u)
                 draw_keys(group, vi);
         }
         if (running != c_running || tempo != c_tempo ||
             swing != c_swing || mode != c_mode || ext != c_ext)
             draw_status(s, running);
-        if (s->page != c_page || s->fx_mode != c_fx_mode ||
+        if (page != c_page || s->fx_mode != c_fx_mode ||
             s->group_vol_pct[0] != c_gv0 || s->group_vol_pct[1] != c_gv1 ||
             s->group_vol_pct[2] != c_gv2 || s->group_vol_pct[3] != c_gv3 ||
             s->group_vol_pct[4] != c_gv4 || s->group_vol_pct[5] != c_gv5 ||
             s->group_pan_pct[0] != c_gp0 || s->group_pan_pct[1] != c_gp1 ||
             s->group_pan_pct[2] != c_gp2 || s->group_pan_pct[3] != c_gp3 ||
             s->group_pan_pct[4] != c_gp4 || s->group_pan_pct[5] != c_gp5) {
-            if (s->page != 0u)
-                draw_mixer(s);
+            if (page != 0u)
+                draw_mixer(s, page);
             else
                 draw_keys(group, vi);
         }
@@ -622,7 +635,7 @@ static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     c_tempo = tempo;
     c_swing = swing;
     c_ext = ext;
-    c_page = s->page;
+    c_page = page;
     c_fx_mode = s->fx_mode;
     c_gv0 = s->group_vol_pct[0];
     c_gv1 = s->group_vol_pct[1];
@@ -702,7 +715,7 @@ static void draw_detail_art(uint32_t group, uint32_t vi)
 }
 
 static void draw_detail(const kr1_settings_t *s, const kr1_snapshot_t *snap,
-                        uint32_t detail_group, uint32_t full)
+                        uint32_t page, uint32_t detail_group, uint32_t full)
 {
     uint32_t group = ((uint32_t)s->rhythm >> 4) & 0x0Fu;
     uint32_t vi = variation_index(s->rhythm);
@@ -739,7 +752,7 @@ static void draw_detail(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     c_tempo = tempo;
     c_swing = swing;
     c_ext = ext;
-    c_page = s->page;
+    c_page = page;
     c_fx_mode = s->fx_mode;
     c_gv0 = s->group_vol_pct[0];
     c_gv1 = s->group_vol_pct[1];
@@ -1060,7 +1073,8 @@ static void draw_focus_value(uint32_t kind, const kr1_settings_t *s,
 }
 
 static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
-                       uint32_t kind, uint32_t group, uint32_t full)
+                       uint32_t page, uint32_t kind, uint32_t group,
+                       uint32_t full)
 {
     uint32_t running = snap->running ? 1u : 0u;
     uint32_t beat = running ? ((snap->step / 4u) & 7u) : 0xFFFFFFFFu;
@@ -1108,7 +1122,7 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
 
     if (full || !have_drawn || c_view != 3u || kind != c_focus ||
         group != c_focus_group || pos != c_focus_val ||
-        s->page != c_focus_page || s->fx_mode != c_focus_mode ||
+        page != c_focus_page || s->fx_mode != c_focus_mode ||
         running != c_running) {
         H->fill(0, 0, 240, 240, C_PANEL);
         draw_beat_lamps(running, beat);
@@ -1138,7 +1152,7 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     c_focus_group = group;
     c_focus_val = pos;
     c_focus_raw = raw;
-    c_focus_page = s->page;
+    c_focus_page = page;
     c_focus_mode = s->fx_mode;
     c_group = ((uint32_t)s->rhythm >> 4) & 0x0Fu;
     c_var = variation_index(s->rhythm);
@@ -1202,11 +1216,16 @@ void kr1_display_reset(const hb_host_t *h)
     have_drawn = 0u;
     logo_ready = 0u;
     c_view = 0xFFFFFFFFu;
+    c_save_notice = 0u;
 }
 
 void kr1_display_draw(const kr1_settings_t *s, const kr1_snapshot_t *snap,
                       const kr1_view_t *view, uint32_t full)
 {
+    uint32_t notice = view->save_notice ? 1u : 0u;
+    uint32_t notice_changed = notice != c_save_notice;
+    uint32_t view_before = c_view;
+
     if (!splash_started) {
         splash_started = 1u;
         splash_t0 = H->ms();
@@ -1222,14 +1241,20 @@ void kr1_display_draw(const kr1_settings_t *s, const kr1_snapshot_t *snap,
         splash_done = 1u;
         full = 1u;
     }
+    if (notice_changed)
+        full = 1u;
     if (view->menu_active)
         draw_menu(s, view->menu_sel, full);
     else if (view->presets_active)
         draw_presets(s, snap, view->presets_index, full);
     else if (view->detail_active)
-        draw_detail(s, snap, view->detail_group, full);
+        draw_detail(s, snap, view->page, view->detail_group, full);
     else if (view->focus_kind != KR1_FOCUS_NONE)
-        draw_focus(s, snap, view->focus_kind, view->focus_group, full);
+        draw_focus(s, snap, view->page, view->focus_kind,
+                   view->focus_group, full);
     else
-        draw_idle(s, snap, full);
+        draw_idle(s, snap, view->page, full);
+    if (notice && (full || notice_changed || c_view != view_before))
+        draw_save_notice();
+    c_save_notice = notice;
 }

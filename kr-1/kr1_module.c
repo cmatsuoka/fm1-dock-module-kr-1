@@ -8,6 +8,8 @@
  * without reverb support: KRYPTON_FX_REVERB is not defined, so FX cycles
  * VOLUME and PAN only.
  */
+#include <string.h>
+
 #include "hb_module.h"
 #include "krypton.h"
 #include "kr1_arena.h"
@@ -25,10 +27,19 @@ static int16_t scratch[2u * KR1_BLOCK];
 static uint32_t was_running;
 
 static kr1_settings_t set;
+/* The mixer page is a session view only: it is never part of the settings
+ * record, and the module always starts on the main page. */
+static uint32_t page;
+/* The record last written to flash. Rhythm, tempo and swing changes stay out
+ * of automatic saves by taking these values from here until SAVE is pressed. */
+static kr1_settings_t saved;
 static kr1_snapshot_t snapshot;
 static volatile uint32_t run_want;
 static uint32_t dirty;
 static uint32_t t_dirty;
+static uint32_t save_want;
+static uint32_t save_notice_on;
+static uint32_t save_notice_t0;
 /* Bumped by ui() for every selection or intro/fill change. render() polls the
  * pattern view when it sees a value it has not polled for yet; a monotonic
  * counter cannot lose an update the way a clear-on-read flag can. */
@@ -92,6 +103,7 @@ static int32_t instr_for_note(uint32_t note)
 #define KR1_DETAIL_TAP_MS 500u
 #define KR1_PRESETS_TIMEOUT_MS 1500u
 #define KR1_FOCUS_TIMEOUT_MS 1800u
+#define KR1_SAVE_NOTICE_MS 1500u
 
 static uint16_t key_mask;                       /* rhythm keys held, group bit n = group n+1 */
 static uint32_t abc_down;                       /* A/B/C banks held, KRYPTON_VARIATION_* bits */
@@ -112,7 +124,7 @@ static uint32_t led_swing_mode = ~0u;
 static uint32_t led_play = ~0u;
 
 /* Knob focus view: which knob was turned last and when, so it returns to the
- * idle screen on a timeout. The page and FX mode themselves are persisted. */
+ * idle screen on a timeout. The FX mode is persisted; the page is not. */
 static uint32_t focus_kind;
 static uint32_t focus_group;
 static uint32_t focus_t0;
@@ -202,7 +214,7 @@ static void focus_show(uint32_t kind, uint32_t group)
  * page 2, zero-based. */
 static uint32_t page_group_base(void)
 {
-    return set.page == 2u ? 3u : 0u;
+    return page == 2u ? 3u : 0u;
 }
 
 static void post_group_value(uint32_t group)
@@ -429,6 +441,32 @@ static void midi(uint32_t st, uint32_t d1, uint32_t d2)
     }
 }
 
+static void save_explicit(void)
+{
+    kr1_settings_save(H, &set);
+    saved = set;
+    dirty = 0u;
+    save_notice_on = 1u;
+    save_notice_t0 = H->ms();
+}
+
+/* The automatic save keeps the mixer and the other session settings current
+ * but leaves the selected rhythm, tempo and swing at their last SAVEd values. */
+static void save_automatic(void)
+{
+    kr1_settings_t rec = set;
+
+    rec.rhythm = saved.rhythm;
+    rec.tempo_bpm = saved.tempo_bpm;
+    rec.tempo_frac_q16 = saved.tempo_frac_q16;
+    rec.swing_pct = saved.swing_pct;
+    rec.swing_mode = saved.swing_mode;
+    if (memcmp(&rec, &saved, sizeof rec) != 0) {
+        kr1_settings_save(H, &rec);
+        saved = rec;
+    }
+}
+
 static void apply_all_settings(void)
 {
     uint32_t g;
@@ -468,7 +506,8 @@ static int init(const hb_host_t *h)
     (void)kr1_settings_load(H, &set);
     /* The mixer page is a session view, not something to restore: a module
      * start always shows the rhythm keys. */
-    set.page = 0u;
+    page = 0u;
+    saved = set;
     midi_on = set.midi_on ? 1u : 0u;
     midi_sync = (midi_on && set.midi_sync) ? 1u : 0u;
     midi_ch = set.midi_ch ? set.midi_ch : 10u;
@@ -502,6 +541,9 @@ static int init(const hb_host_t *h)
     was_running = 0u;
     run_want = 0u;
     dirty = 0u;
+    save_want = 0u;
+    save_notice_on = 0u;
+    save_notice_t0 = 0u;
     snapshot_want = 0u;
     snapshot_seen = 0u;
     t_dirty = H->ms();
@@ -520,6 +562,7 @@ static int init(const hb_host_t *h)
     focus_kind = KR1_FOCUS_NONE;
     focus_group = 0u;
     focus_t0 = 0u;
+    ui_view.page = 0u;
     ui_view.detail_active = 0u;
     ui_view.detail_group = 0u;
     ui_view.presets_active = 0u;
@@ -550,9 +593,12 @@ static void release(void)
         krypton_destroy_context(ctx);
         ctx = 0;
     }
-    if (dirty) {
+    if (save_want) {
+        save_want = 0u;
+        save_explicit();
+    } else if (dirty) {
         dirty = 0u;
-        kr1_settings_save(H, &set);
+        save_automatic();
     }
     H->led(HB_BTN_PLAY, 0u);
     {
@@ -744,7 +790,7 @@ static void ui(uint32_t ev, int32_t arg)
         if (id == HB_BTN_HOME) {
             /* HOME is ours on a short press; a 1.5 s hold alone is the host's
              * module picker. Return to the rhythm-key page from any view. */
-            set.page = 0u;
+            page = 0u;
             mark_dirty();
         } else if (id == HB_BTN_PLAY) {
             run_want = !run_want;
@@ -760,18 +806,23 @@ static void ui(uint32_t ev, int32_t arg)
             kr1_request_post(KR1_REQ_INTRO_FILL, 0, 0);
             request_snapshot();
         } else if (id == HB_BTN_SEL) {
-            set.page = (uint8_t)((set.page + 1u) % 3u);
+            page = (page + 1u) % 3u;
             mark_dirty();
         } else if (id == HB_BTN_FX) {
             /* Only the volume pages have a parameter mode: the main page's
              * knobs are swing, master, a spare and tempo. */
-            if (set.page != 0u) {
+            if (page != 0u) {
                 set.fx_mode = (uint8_t)((set.fx_mode + 1u) % 2u);
                 mark_dirty();
             }
         } else if (id == HB_BTN_GLO) {
             menu_active = 1u;
             menu_sel = 0u;
+        } else if (id == HB_BTN_SAVE) {
+            /* A flash write would stall audio, so a SAVE press only counts
+             * while the transport is stopped. */
+            if (!run_want && !snapshot.running)
+                save_want = 1u;
         }
         break;
     case HB_EV_KEY_DOWN:
@@ -828,7 +879,7 @@ static void ui(uint32_t ev, int32_t arg)
          * group controls of the current page on the volume pages. */
         if (id < HB_ENC_KNOB1 || id > HB_ENC_KNOB3)
             break;
-        if (set.page == 0u) {
+        if (page == 0u) {
             if (id == HB_ENC_KNOB1) {       /* swing amount */
                 if (set.midi_on && set.midi_sync)
                     break;                  /* external clock locks the 2:1 feel */
@@ -898,6 +949,23 @@ static void draw(uint32_t full)
     if (focus_kind != KR1_FOCUS_NONE && now - focus_t0 > KR1_FOCUS_TIMEOUT_MS)
         focus_kind = KR1_FOCUS_NONE;
 
+    /* Save from the main loop only, and only while stopped: a flash erase
+     * would stall audio if it ran during playback. An explicit SAVE writes
+     * the whole record; the debounced save leaves rhythm, tempo and swing at
+     * their last SAVEd values. */
+    if ((save_want || dirty) && !run_want && !snapshot.running) {
+        if (save_want) {
+            save_want = 0u;
+            save_explicit();
+        } else if (now - t_dirty > 2000u) {
+            dirty = 0u;
+            save_automatic();
+        }
+    }
+    if (save_notice_on &&
+        now - save_notice_t0 > KR1_SAVE_NOTICE_MS)
+        save_notice_on = 0u;
+
     update_key_leds(snapshot.running ? 1u : 0u);
     update_control_leds();
     if (run_want != led_play) {
@@ -905,6 +973,7 @@ static void draw(uint32_t full)
         led_play = run_want;
     }
 
+    ui_view.page = page;
     ui_view.detail_active = detail_active;
     ui_view.detail_group = detail_group;
     ui_view.presets_active = presets_active;
@@ -913,14 +982,8 @@ static void draw(uint32_t full)
     ui_view.focus_group = focus_group;
     ui_view.menu_active = menu_active;
     ui_view.menu_sel = menu_sel;
+    ui_view.save_notice = save_notice_on;
     kr1_display_draw(&set, &snapshot, &ui_view, full);
-
-    /* Save from the main loop only, debounced and only while stopped: a
-     * flash erase would stall audio if it ran during playback. */
-    if (dirty && !run_want && !snapshot.running && now - t_dirty > 2000u) {
-        dirty = 0u;
-        kr1_settings_save(H, &set);
-    }
 }
 
 HB_DESC = {HB_ABI, "KR-1", init, release, 0, 0, render, ui, draw, 0, 0,

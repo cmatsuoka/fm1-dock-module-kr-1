@@ -713,12 +713,70 @@ static void test_splash(void)
 
 static void test_persistence(void)
 {
-    save_len = 0u;
+    kr1_settings_t rec;
+
+    /* Rhythm, tempo and swing changes wait for SAVE. */
     module_init();
     ui_encoder(HB_ENC_KNOB1, 25);              /* swing 50 -> 100 */
     drain_block();
+    now_ms = 3000u;
+    hb_module.draw(1u);
     hb_module.release();
-    CHECK(save_len > 0u, "release did not save settings");
+    CHECK(save_len == 0u, "swing was saved without SAVE");
+
+    /* The mixer autosaves about 2 s after the last change while stopped,
+     * but it keeps the last SAVEd rhythm instead of the selected one. */
+    module_init();
+    goto_rhythm(5u, KRYPTON_VARIATION_B);
+    set_group_controls(80u, 60u);
+    now_ms = 3000u;
+    hb_module.draw(1u);
+    hb_module.release();
+    CHECK(save_len > 0u, "mixer was not autosaved");
+    CHECK(kr1_settings_load(&host, &rec) == 1, "autosaved record did not load");
+    CHECK(rec.group_vol_pct[0] == 80u && rec.group_pan_pct[0] == 60u,
+          "autosaved mixer %u/%u", (unsigned)rec.group_vol_pct[0],
+          (unsigned)rec.group_pan_pct[0]);
+    CHECK(rec.rhythm == KR1_DEFAULT_RHYTHM,
+          "autosave stored the selected rhythm %04x", (unsigned)rec.rhythm);
+
+    /* SAVE is ignored while the transport runs. */
+    module_init();
+    now_ms = 0u;
+    hb_module.draw(1u);                        /* start the splash */
+    now_ms = 1000u;
+    hb_module.draw(0u);                        /* idle screen */
+    ui_button(HB_BTN_PLAY);
+    drain_block();
+    capture_reset();
+    ui_button(HB_BTN_SAVE);
+    now_ms = 1100u;
+    hb_module.draw(0u);
+    CHECK(save_len == 0u, "SAVE ran while playing");
+    CHECK(!text_has("SAVED"), "SAVE note while playing");
+    ui_button(HB_BTN_PLAY);
+    drain_block();
+
+    /* SAVE writes the whole record and acknowledges it on screen. */
+    module_init();
+    now_ms = 0u;
+    hb_module.draw(1u);                        /* start the splash */
+    now_ms = 1000u;
+    hb_module.draw(0u);                        /* idle screen */
+    ui_encoder(HB_ENC_KNOB1, 25);              /* swing 50 -> 100 */
+    ui_button(HB_BTN_SEL);                     /* MAIN -> VOL 1, session only */
+    drain_block();
+    capture_reset();
+    ui_button(HB_BTN_SAVE);
+    now_ms = 1100u;
+    hb_module.draw(0u);
+    CHECK(save_len > 0u, "SAVE did not save settings");
+    CHECK(text_has("SAVED"), "SAVE did not show the feedback note");
+    now_ms = 2700u;
+    capture_reset();
+    hb_module.draw(0u);
+    CHECK(!text_has("SAVED"), "SAVE note did not expire");
+    hb_module.release();
 
     module_init_keep();                        /* loads the saved record */
     now_ms = 0u;
@@ -726,6 +784,7 @@ static void test_persistence(void)
     now_ms = 2000u;
     hb_module.draw(0u);
     CHECK(text_has("SWING 100%"), "saved swing not restored");
+    CHECK(!text_has("INSTRUMENTS VOLUME"), "saved page was restored");
     hb_module.release();
 }
 

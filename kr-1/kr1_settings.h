@@ -12,7 +12,7 @@
 #include "krypton.h"
 
 #define KR1_SETTINGS_MAGIC 0x314b524bu          /* "KRK1" in the record's bytes */
-#define KR1_SETTINGS_VERSION 3u
+#define KR1_SETTINGS_VERSION 4u
 
 #define KR1_DEFAULT_RHYTHM KRYPTON_RHYTHM_ROCK_1
 #define KR1_DEFAULT_TEMPO 120u
@@ -21,7 +21,6 @@
 #define KR1_DEFAULT_MASTER_PCT 50u
 #define KR1_DEFAULT_GROUP_VOLUME_PCT 72u
 #define KR1_DEFAULT_GROUP_PAN_PCT 50u
-#define KR1_DEFAULT_PAGE 0u
 #define KR1_DEFAULT_FX_MODE 0u
 #define KR1_DEFAULT_MIDI_ON 0u
 #define KR1_DEFAULT_MIDI_SYNC 0u
@@ -38,7 +37,6 @@ typedef struct kr1_settings {
     uint8_t master_pct;
     uint8_t group_vol_pct[KRYPTON_VOLUME_GROUP_COUNT];
     uint8_t group_pan_pct[KRYPTON_VOLUME_GROUP_COUNT];
-    uint8_t page;                               /* 0 main, 1 VOL 1, 2 VOL 2; session view */
     uint8_t fx_mode;                            /* 0 VOLUME, 1 PAN */
     uint8_t midi_on;                            /* 0 off, 1 on (notes and clock) */
     uint8_t midi_sync;                          /* 0 internal tempo, 1 follow external clock */
