@@ -26,7 +26,7 @@ static uint32_t was_running;
 
 static kr1_settings_t set;
 static kr1_snapshot_t snapshot;
-static uint32_t run_want;
+static volatile uint32_t run_want;
 static uint32_t dirty;
 static uint32_t t_dirty;
 /* Bumped by ui() for every selection or intro/fill change. render() polls the
@@ -34,6 +34,21 @@ static uint32_t t_dirty;
  * counter cannot lose an update the way a clear-on-read flag can. */
 static volatile uint32_t snapshot_want;
 static uint32_t snapshot_seen;
+
+/* MIDI in. HB_F_MIDI_RT hands clock and transport to midi() from the audio
+ * interrupt, just before render(); notes and controllers arrive from the main
+ * loop. The audio-side config is the copy the interrupt reads; apply_request()
+ * updates it. Notes cross from the main loop to render() through this ring. */
+static volatile uint8_t midi_on, midi_sync, midi_ch;
+static volatile uint8_t midi_transport;         /* 1 start, 2 stop, 0 none */
+static volatile uint32_t midi_clocks;           /* F8 ticks waiting for render() */
+#define KR1_MIDI_Q 32u
+static volatile uint8_t midi_q[KR1_MIDI_Q];
+static volatile uint32_t midi_q_head, midi_q_tail;
+
+/* The GLO button opens a small global menu; it is a session view. */
+static uint32_t menu_active;
+static uint32_t menu_sel;
 
 /* The sixteen white keys of F3..G5, left to right, are groups 1..16. The
  * black keys (group -1) are not rhythm selectors. */
@@ -46,7 +61,7 @@ static const uint8_t GROUP_TO_KEY[16] = {
 };
 
 /* The right-hand black keys MONO, POLY and F#5 are A/B/C; the OP4/OP5 pair
- * is the two-position swing ONLY/ALL switch. GLO is reserved for the future
+ * is the two-position swing ONLY/ALL switch. The GLO hard button opens the
  * global/MIDI menu. */
 static const uint8_t ABC_KEY[3] = { 20u, 22u, 25u };
 static const uint32_t ABC_VARIATION[3] = {
@@ -54,6 +69,24 @@ static const uint32_t ABC_VARIATION[3] = {
 };
 #define SWING_KEY_ONLY 8u                       /* OP4, C#4 */
 #define SWING_KEY_ALL 10u                       /* OP5, D#4 */
+
+/* General MIDI percussion, folded onto libkrypton's twelve voices the same
+ * way kr79 does (the GM1 kit 35..81 plus the GM2 extensions around it). The
+ * library has no note map; this is the module's. Notes outside 27..87 do
+ * nothing. */
+static const int8_t GM_DRUM[61] = {
+    10,  1, 10, 10,  9,  9,  9, 11,  0,  0,  9,  1,  1,  1,  7,  3,
+     7,  3,  8,  4,  8,  8,  2,  8,  2,  2, 11,  9,  2, 11,  2, 10,
+     2,  6,  5,  6,  6,  5,  6,  5, 11, 11, 10, 10, 10, 10, 10, 10,
+    10, 10, 10, 10, 10, 11, 11, 10, 11, 11, 10,  0,  0
+};
+
+static int32_t instr_for_note(uint32_t note)
+{
+    if (note < 27u || note > 87u)
+        return -1;
+    return GM_DRUM[note - 27u];
+}
 
 #define KR1_ABC_HOLD_MS 500u
 #define KR1_DETAIL_TAP_MS 500u
@@ -76,6 +109,7 @@ static uint32_t presets_t0;
 static uint16_t led_mask;
 static uint32_t led_variation = ~0u;
 static uint32_t led_swing_mode = ~0u;
+static uint32_t led_play = ~0u;
 
 /* Knob focus view: which knob was turned last and when, so it returns to the
  * idle screen on a timeout. The page and FX mode themselves are persisted. */
@@ -238,7 +272,8 @@ static void apply_request(const kr1_request_t *r)
         krypton_select_rhythm(ctx, (uint32_t)r->a);
         break;
     case KR1_REQ_TEMPO:
-        krypton_set_tempo(ctx, (uint16_t)r->a, (uint16_t)r->b);
+        if (!(midi_on && midi_sync))            /* the external clock owns it */
+            krypton_set_tempo(ctx, (uint16_t)r->a, (uint16_t)r->b);
         break;
     case KR1_REQ_SWING:
         krypton_set_swing(ctx, r->a);
@@ -268,6 +303,20 @@ static void apply_request(const kr1_request_t *r)
         krypton_select_rhythms(ctx, (uint32_t)r->a,
                                (krypton_variation)r->b);
         break;
+    case KR1_REQ_MIDI: {
+        uint32_t v = (uint32_t)r->a;
+        midi_on = (uint8_t)(v & 1u);
+        midi_sync = (uint8_t)((v >> 1) & 1u);
+        midi_ch = (uint8_t)((v >> 8) & 0x1Fu);
+        if (!midi_ch)
+            midi_ch = 10u;
+        if (midi_on && midi_sync)
+            krypton_set_tempo(ctx, 0u, 0u);
+        else
+            krypton_set_tempo(ctx, (uint16_t)((uint32_t)r->b & 0xFFFFu),
+                              (uint16_t)((uint32_t)r->b >> 16));
+        break;
+    }
     default:
         break;
     }
@@ -300,8 +349,35 @@ static void render(int32_t *out, uint32_t n)
 
     while (kr1_request_take(&r))
         apply_request(&r);
-    if (!ctx)
+    if (!ctx) {
+        midi_transport = 0u;
+        midi_clocks = 0u;
+        midi_q_tail = midi_q_head;
         return;
+    }
+    if (midi_transport == 1u) {                 /* the followed clock's transport */
+        krypton_start(ctx);
+        run_want = 1u;
+    } else if (midi_transport == 2u) {
+        krypton_stop(ctx);
+        run_want = 0u;
+    }
+    midi_transport = 0u;
+    if (krypton_running(ctx)) {
+        while (midi_clocks) {                   /* followed clock, between process() calls */
+            midi_clocks--;
+            krypton_clock_tick(ctx);
+        }
+    } else {
+        midi_clocks = 0u;                       /* a clock sent while stopped is not queued */
+    }
+    while (midi_q_tail != midi_q_head) {        /* notes queued by the main loop */
+        uint32_t t = midi_q_tail;
+        uint8_t ins = midi_q[t % KR1_MIDI_Q];
+        __asm__ volatile("" ::: "memory");
+        midi_q_tail = t + 1u;
+        krypton_trigger(ctx, (krypton_instr)ins, 127u);
+    }
     while (n > 0u) {
         uint32_t frames = n > KR1_BLOCK ? KR1_BLOCK : n;
         uint32_t i;
@@ -315,12 +391,53 @@ static void render(int32_t *out, uint32_t n)
     publish_if_needed();
 }
 
+/* MIDI in. The host gives clock and transport here from the audio interrupt
+ * (HB_F_MIDI_RT) and notes/controllers from the main loop. */
+static void midi(uint32_t st, uint32_t d1, uint32_t d2)
+{
+    int32_t ins;
+
+    if (!midi_on)
+        return;
+    if (st >= 0xF8u) {                          /* realtime: clock and transport */
+        if (!midi_sync)
+            return;
+        if (st == 0xF8u) {
+            if (midi_clocks < 256u)
+                midi_clocks++;
+        } else if (st == 0xFAu || st == 0xFBu) {
+            midi_transport = 1u;
+        } else if (st == 0xFCu) {
+            midi_transport = 2u;
+        }
+        return;
+    }
+    if ((st & 0xF0u) != 0x90u || d2 == 0u)      /* velocity 0 is a note off */
+        return;
+    if ((st & 0x0Fu) != (uint32_t)(midi_ch - 1u))
+        return;
+    ins = instr_for_note(d1);
+    if (ins < 0)
+        return;
+    {
+        uint32_t h = midi_q_head;
+        if (h - midi_q_tail < KR1_MIDI_Q) {
+            midi_q[h % KR1_MIDI_Q] = (uint8_t)ins;
+            __asm__ volatile("" ::: "memory");
+            midi_q_head = h + 1u;
+        }
+    }
+}
+
 static void apply_all_settings(void)
 {
     uint32_t g;
 
     krypton_select_rhythm(ctx, set.rhythm);
-    krypton_set_tempo(ctx, set.tempo_bpm, set.tempo_frac_q16);
+    if (midi_on && midi_sync)
+        krypton_set_tempo(ctx, 0u, 0u);         /* external clock: the ticks drive */
+    else
+        krypton_set_tempo(ctx, set.tempo_bpm, set.tempo_frac_q16);
     krypton_set_swing(ctx, kr1_pct_q16(set.swing_pct));
     krypton_set_swing_mode(ctx, set.swing_mode == KRYPTON_SWING_ALL_RHYTHMS
                                      ? KRYPTON_SWING_ALL_RHYTHMS
@@ -352,6 +469,14 @@ static int init(const hb_host_t *h)
     /* The mixer page is a session view, not something to restore: a module
      * start always shows the rhythm keys. */
     set.page = 0u;
+    midi_on = set.midi_on ? 1u : 0u;
+    midi_sync = (midi_on && set.midi_sync) ? 1u : 0u;
+    midi_ch = set.midi_ch ? set.midi_ch : 10u;
+    midi_transport = 0u;
+    midi_clocks = 0u;
+    midi_q_head = midi_q_tail = 0u;
+    menu_active = 0u;
+    menu_sel = 0u;
 
     ctx = krypton_create_context(KR1_SAMPLE_RATE);
     if (!ctx) {
@@ -391,6 +516,7 @@ static int init(const hb_host_t *h)
     led_mask = 0u;
     led_variation = ~0u;
     led_swing_mode = ~0u;
+    led_play = ~0u;
     focus_kind = KR1_FOCUS_NONE;
     focus_group = 0u;
     focus_t0 = 0u;
@@ -441,6 +567,7 @@ static void release(void)
     led_mask = 0u;
     led_variation = ~0u;
     led_swing_mode = ~0u;
+    led_play = ~0u;
     was_running = 0u;
     run_want = 0u;
 }
@@ -489,6 +616,19 @@ static void set_swing_mode(uint32_t mode)
         return;
     set.swing_mode = (uint8_t)mode;
     kr1_request_post(KR1_REQ_SWING_MODE, (int32_t)mode, 0);
+    mark_dirty();
+}
+
+/* Push the MIDI settings to the audio side, with the tempo to restore when the
+ * external clock is not in use. */
+static void post_midi_config(void)
+{
+    kr1_request_post(KR1_REQ_MIDI,
+                     (int32_t)((set.midi_on ? 1u : 0u) |
+                               (set.midi_sync ? 2u : 0u) |
+                               ((uint32_t)set.midi_ch << 8)),
+                     (int32_t)((uint32_t)set.tempo_bpm |
+                               ((uint32_t)set.tempo_frac_q16 << 16)));
     mark_dirty();
 }
 
@@ -556,9 +696,47 @@ static void key_up(uint32_t id)
 static void ui(uint32_t ev, int32_t arg)
 {
     uint32_t id = HB_EV_ID(ev);
+    uint32_t kind = HB_EV_KIND(ev);
     int32_t v;
 
-    switch (HB_EV_KIND(ev)) {
+    /* GLOBAL menu: GLO or HOME closes it, SELECT moves, ALGORITHM edits. */
+    if (menu_active) {
+        if (kind == HB_EV_BTN_DOWN) {
+            if (id == HB_BTN_GLO || id == HB_BTN_HOME)
+                menu_active = 0u;
+        } else if (kind == HB_EV_ENC) {
+            if (id == HB_ENC_SELECT) {
+                int32_t s = (int32_t)menu_sel;
+                if (arg > 0)
+                    s++;
+                else if (arg < 0)
+                    s--;
+                if (s < 0)
+                    s = 0;
+                else if (s > 2)
+                    s = 2;
+                if ((uint32_t)s != menu_sel)
+                    menu_sel = (uint32_t)s;
+            } else if (id == HB_ENC_ALGORITHM && arg != 0) {
+                if (menu_sel == 0u) {
+                    set.midi_on = set.midi_on ? 0u : 1u;
+                } else if (menu_sel == 1u) {
+                    set.midi_sync = set.midi_sync ? 0u : 1u;
+                } else {
+                    int32_t c = (int32_t)set.midi_ch + (arg > 0 ? 1 : -1);
+                    if (c < 1)
+                        c = 1;
+                    else if (c > 16)
+                        c = 16;
+                    set.midi_ch = (uint8_t)c;
+                }
+                post_midi_config();
+            }
+        }
+        return;
+    }
+
+    switch (kind) {
     case HB_EV_BTN_DOWN:
         detail_active = 0u;
         presets_active = 0u;
@@ -591,8 +769,10 @@ static void ui(uint32_t ev, int32_t arg)
                 set.fx_mode = (uint8_t)((set.fx_mode + 1u) % 2u);
                 mark_dirty();
             }
+        } else if (id == HB_BTN_GLO) {
+            menu_active = 1u;
+            menu_sel = 0u;
         }
-        /* HB_BTN_GLO is reserved for the future global/MIDI menu. */
         break;
     case HB_EV_KEY_DOWN:
         key_down(id);
@@ -628,6 +808,8 @@ static void ui(uint32_t ev, int32_t arg)
         detail_active = 0u;
         presets_active = 0u;
         if (id == HB_ENC_KNOB4) {           /* tempo on every page */
+            if (set.midi_on && set.midi_sync)
+                break;                      /* the external clock owns the tempo */
             v = (int32_t)set.tempo_bpm + 2 * arg;
             if (v < 38)
                 v = 38;
@@ -648,6 +830,8 @@ static void ui(uint32_t ev, int32_t arg)
             break;
         if (set.page == 0u) {
             if (id == HB_ENC_KNOB1) {       /* swing amount */
+                if (set.midi_on && set.midi_sync)
+                    break;                  /* external clock locks the 2:1 feel */
                 v = (int32_t)set.swing_pct + 2 * arg;
                 if (v < 0)
                     v = 0;
@@ -716,6 +900,10 @@ static void draw(uint32_t full)
 
     update_key_leds(snapshot.running ? 1u : 0u);
     update_control_leds();
+    if (run_want != led_play) {
+        H->led(HB_BTN_PLAY, run_want ? 1u : 0u);
+        led_play = run_want;
+    }
 
     ui_view.detail_active = detail_active;
     ui_view.detail_group = detail_group;
@@ -723,6 +911,8 @@ static void draw(uint32_t full)
     ui_view.presets_index = presets_index;
     ui_view.focus_kind = focus_kind;
     ui_view.focus_group = focus_group;
+    ui_view.menu_active = menu_active;
+    ui_view.menu_sel = menu_sel;
     kr1_display_draw(&set, &snapshot, &ui_view, full);
 
     /* Save from the main loop only, debounced and only while stopped: a
@@ -734,4 +924,4 @@ static void draw(uint32_t full)
 }
 
 HB_DESC = {HB_ABI, "KR-1", init, release, 0, 0, render, ui, draw, 0, 0,
-           HB_F_SCREEN | HB_F_PANEL, 0};
+           HB_F_SCREEN | HB_F_PANEL | HB_F_MIDI_RT, midi};

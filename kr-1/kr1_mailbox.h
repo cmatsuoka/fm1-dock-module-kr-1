@@ -25,7 +25,8 @@ enum {
     KR1_REQ_GROUP_VOLUME,
     KR1_REQ_GROUP_PAN,
     KR1_REQ_INTRO_FILL,
-    KR1_REQ_SELECT                             /* a = group-button mask, b = variation */
+    KR1_REQ_SELECT,                            /* a = group-button mask, b = variation */
+    KR1_REQ_MIDI                               /* a = on | sync<<1 | channel<<8, b = tempo | frac<<16 */
 };
 
 typedef struct kr1_request {

@@ -32,6 +32,8 @@ typedef struct kr1_view {
     uint32_t presets_index;                     /* 0..47 */
     uint32_t focus_kind;                        /* KR1_FOCUS_* */
     uint32_t focus_group;                       /* 0..5 when focus_kind is KR1_FOCUS_GROUP */
+    uint32_t menu_active;                       /* the GLO global/MIDI menu is open */
+    uint32_t menu_sel;                          /* 0 MIDI, 1 SYNC, 2 CHANNEL */
 } kr1_view_t;
 
 void kr1_display_reset(const hb_host_t *h);

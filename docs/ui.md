@@ -101,7 +101,7 @@ name in this document and in the UI.
 | A/B/C | black keys C#5 (`MONO`), D#5 (`POLY`), F#5 | Latch variation A / B / C |
 | Swing ONLY/ALL | black keys C#4 (`OP4`), D#4 (`OP5`) | Two-position switch: ONLY / ALL; the active key's LED is lit |
 | Unused | other black keys | Inert for now |
-| `GLO` | hard button | Reserved for a future global/MIDI menu; currently inert |
+| `GLO` | hard button | Open/close the GLOBAL menu (MIDI settings) |
 
 The other hard buttons keep their documented roles: `PLAY` start/stop,
 `SEQ` intro/fill, `SEL` pages, `FX` VOLUME/PAN on the volume pages, `HOME`
@@ -110,10 +110,39 @@ the selected A/B/C black key and the active swing black key stay lit as
 state indicators, whether the transport runs or not; while running, held
 rhythm keys light from the asserted mask. `SAVE` is unused for now.
 
-### Settings persistence
+## GLOBAL menu (MIDI)
+
+`GLO` opens a full-screen menu; `GLO` or `HOME` closes it. `SELECT` moves
+between the rows and `ALGORITHM` edits the highlighted value. No other
+control acts while the menu is open.
+
+| Row | Values | Meaning |
+|---|---|---|
+| `MIDI` | `OFF` / `ON` | Receive MIDI notes (and, with SYNC, clock and transport). Default `OFF` |
+| `SYNC` | `OFF` / `EXT` | Follow the external 24-PPQN MIDI clock. Only used when MIDI is on |
+| `CHANNEL` | 1..16 | Note channel, default `10` (the General MIDI percussion channel) |
+
+MIDI notes are mapped with the General MIDI percussion map folded onto the
+twelve KR-1 voices (the same map kr79 uses: GM1 notes 35..81 plus the GM2
+extensions 27..34 and 82..87). Only note-on on the selected channel with a
+non-zero velocity triggers a voice; note-off and other controllers are
+ignored. The host's `OPTIONS > MIDI CH` filter still applies first: leave it
+on `ALL` to let the module's `CHANNEL` choose the original channel (when the
+host filters, it rewrites the message to channel 1).
+
+With `SYNC = EXT` the module follows the DAW clock: `F8` advances the
+sequencer, `FA`/`FB` start it and `FC` stops it. The tempo follows the clock,
+so `KNOB4` (tempo) does nothing; the status line shows `EXT`. The swing feel
+is locked to the classic 2:1 triplet, so `KNOB1` (swing amount) does nothing
+and the status line shows `SWING 2:1`; the `OP4`/`OP5` swing ONLY/ALL switch
+still selects which rhythms swing. Turning MIDI off or SYNC to `OFF` returns
+the tempo to the stored value and the internal clock.
+
+## Settings persistence
 
 The settings record holds the rhythm and variation, tempo, swing amount and
-mode, master volume and the twelve group volume/pan values, and the FX mode.
+mode, master volume and the twelve group volume/pan values, the FX mode and
+the MIDI settings (`MIDI`, `SYNC`, `CHANNEL`).
 It is saved from the main loop about 2 s after the last change, only while
 the transport is stopped, and on `release()` (module switch or power-off): a
 flash erase would stall audio during playback. The mixer page is a session
@@ -128,7 +157,8 @@ From top to bottom:
    the current A/B/C print-row colour. Use the 20 px bold display font and
    fall back to two lines for a name that does not fit one line.
 3. **Status line**: running/stopped, tempo, swing amount and swing mode. The
-   BPM is the bright element; the rest is supporting information.
+   BPM is the bright element; the rest is supporting information. With
+   external MIDI sync the tempo reads `EXT` and the swing reads `SWING 2:1`.
 4. **Rhythm keys**: two rows of eight unlabeled, compact black keys. The
    upper row is groups 9-16, the lower row is groups 1-8. The selected key is
    outlined. Each key has a circular dimple drawn as a depression: shadow on
@@ -245,8 +275,7 @@ Example rows:
 - `PRESETS` sets group and variation. Pressing a white key afterwards changes
   only the group and keeps the current variation.
 - The black keys C#4 (`OP4`) and D#4 (`OP5`) are the swing ONLY/ALL switch;
-  light the active position's LED. `GLO` is reserved for a future global/MIDI
-  menu and currently does nothing.
+  light the active position's LED. `GLO` opens the GLOBAL menu (see below).
 - `SEQ` calls the library's intro/fill action; draw the two intro/fill lamps
   from the pattern view.
 

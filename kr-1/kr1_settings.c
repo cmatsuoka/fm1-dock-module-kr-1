@@ -27,7 +27,9 @@ void kr1_settings_defaults(kr1_settings_t *s)
     }
     s->page = KR1_DEFAULT_PAGE;
     s->fx_mode = KR1_DEFAULT_FX_MODE;
-    s->pad[0] = 0u;
+    s->midi_on = KR1_DEFAULT_MIDI_ON;
+    s->midi_sync = KR1_DEFAULT_MIDI_SYNC;
+    s->midi_ch = KR1_DEFAULT_MIDI_CH;
 }
 
 void kr1_settings_sanitize(kr1_settings_t *s)
@@ -64,7 +66,12 @@ void kr1_settings_sanitize(kr1_settings_t *s)
         s->page = 0u;
     if (s->fx_mode > 1u)
         s->fx_mode = 0u;
-    s->pad[0] = 0u;
+    s->midi_on = s->midi_on ? 1u : 0u;
+    s->midi_sync = s->midi_sync ? 1u : 0u;
+    if (s->midi_ch < 1u)
+        s->midi_ch = KR1_DEFAULT_MIDI_CH;
+    else if (s->midi_ch > 16u)
+        s->midi_ch = 16u;
 }
 
 int kr1_settings_load(const hb_host_t *h, kr1_settings_t *s)
