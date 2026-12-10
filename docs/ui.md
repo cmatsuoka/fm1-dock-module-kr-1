@@ -54,8 +54,8 @@ the original machine. Convert with the host's `HB_RGB(r, g, b)` helper.
 | Rhythm key face | `#181916` | black keys |
 | Rhythm key edge | `#4a4b43` | key outline and dimple highlight |
 
-The A/B/C **buttons** use the darker button colours; the printed rhythm names
-and the active variation use the lighter print-row colours.
+The on-screen A/B/C **strip** uses the darker button colours; the printed
+rhythm names and the active variation use the lighter print-row colours.
 
 ## Typography and tone
 
@@ -87,6 +87,37 @@ and the active variation use the lighter print-row colours.
 - BPM is critical information and stays bright; swing and mode text is dimmer.
 - There is no persistent footer or hint line.
 - The idle screen is the rhythm-selection surface, not a generic menu.
+
+## Physical controls
+
+The FM-1 keybed is 27 keys, F3..G5 (16 white, 11 black). The printed legends
+on the black keys (`OP1`..`OP6`, `PIT`, `GLO`, `MONO`, `POLY`) belong to the
+stock synth firmware; fm1-dock does not use them, so refer to keys by note
+name in this document and in the UI.
+
+| Control | Keys | Action |
+|---|---|---|
+| Rhythm groups | white keys F3..G5 | Groups 1..16, left to right; several held keys form a mask |
+| A/B/C | black keys C#5 (`MONO`), D#5 (`POLY`), F#5 | Latch variation A / B / C |
+| Swing ONLY/ALL | black keys C#4 (`OP4`), D#4 (`OP5`) | Two-position switch: ONLY / ALL; the active key's LED is lit |
+| Unused | other black keys | Inert for now |
+| `GLO` | hard button | Reserved for a future global/MIDI menu; currently inert |
+
+The other hard buttons keep their documented roles: `PLAY` start/stop,
+`SEQ` intro/fill, `SEL` pages, `FX` VOLUME/PAN on the volume pages, `HOME`
+back to MAIN, and the knobs and `PRESETS`. The selected rhythm's white key,
+the selected A/B/C black key and the active swing black key stay lit as
+state indicators, whether the transport runs or not; while running, held
+rhythm keys light from the asserted mask. `SAVE` is unused for now.
+
+### Settings persistence
+
+The settings record holds the rhythm and variation, tempo, swing amount and
+mode, master volume and the twelve group volume/pan values, and the FX mode.
+It is saved from the main loop about 2 s after the last change, only while
+the transport is stopped, and on `release()` (module switch or power-off): a
+flash erase would stall audio during playback. The mixer page is a session
+view, not part of the restored state.
 
 ## Idle / main screen
 
@@ -155,7 +186,8 @@ mode text is dimmer than the BPM.
   square.
 - INTRO/FILL has one red lamp per figure in opposite top corners.
 - SWING BEAT is a two-position switch drawn with `ONLY` and `ALL`, in the
-  `KRYPTON_SWING_ONLY` / `KRYPTON_SWING_ALL_RHYTHMS` order.
+  `KRYPTON_SWING_ONLY` / `KRYPTON_SWING_ALL_RHYTHMS` order. It reflects the
+  physical OP4 / OP5 black keys and lights the selected key's LED.
 
 ## Splash screen
 
@@ -199,17 +231,22 @@ Example rows:
   combination).
 - The library resolves the mask: highest set bit wins, with the WALTZ/BALLAD/
   5/4 meter rules and the Swing-with-a-right-neighbour rule.
-- Light key LEDs from the asserted mask while running; when stopped, do not
-  poll or refresh them.
-- A/B/C buttons latch the variation. A long press on the latched bank releases
-  it to `KRYPTON_VARIATION_NONE` (the group's intro/fill loop), or to the
-  highest bank still held.
+- Light key LEDs from the asserted mask while running. With no key held, and
+  while stopped, light the currently selected group's key instead, so the
+  selected rhythm is always visible; update it only when the selection
+  changes, never by polling the pattern view.
+- A/B/C are the right-hand black keys C#5 (`MONO`), D#5 (`POLY`) and F#5.
+  They latch the variation. A long press on the latched bank releases it to
+  `KRYPTON_VARIATION_NONE` (the group's intro/fill loop), or to the highest
+  bank still held.
 - Multiple A/B/C masks may be passed as a union; show the resolved variation,
   not the raw mask. A short press latches the gesture's highest variation, so
   the result does not depend on the release order.
 - `PRESETS` sets group and variation. Pressing a white key afterwards changes
   only the group and keeps the current variation.
-- `GLO` toggles the swing mode between `SWING ONLY` and `ALL RHYTHMS`.
+- The black keys C#4 (`OP4`) and D#4 (`OP5`) are the swing ONLY/ALL switch;
+  light the active position's LED. `GLO` is reserved for a future global/MIDI
+  menu and currently does nothing.
 - `SEQ` calls the library's intro/fill action; draw the two intro/fill lamps
   from the pattern view.
 
@@ -281,9 +318,10 @@ seconds without a detent, or immediately on a key/button press.
 ## Update policy
 
 - Beat lamps: update only when the published step changes.
-- Stopped transport: do not poll the pattern view, beat lamps or key LEDs.
-  `render()` still produces silence and applies pending settings; the UI
-  redraws only on state changes.
+- Stopped transport: do not poll the pattern view or beat lamps. `render()`
+  still produces silence and applies pending settings; the UI redraws only on
+  state changes, and the selected rhythm, A/B/C and swing key LEDs follow
+  those changes.
 - Knob focus: redraw the value/arc on each detent; return to idle on timeout.
 - Key detail: show while the key is held, or for a short timeout after a tap.
 - Splash: draw once, hold about 1 second, then clear to idle.
@@ -352,6 +390,7 @@ the regenerated headers together. Never hand-edit the generated headers.
 ## Implementation reference
 
 The splash, idle screen, mixer pages, knob focus view, key detail view and
-PRESETS overlay are implemented in `kr-1/kr1_display.c`; the page/FX/knob and
-white-key/A-B-C/PRESETS gestures are in `kr-1/kr1_module.c`. Keep this document
-in sync when the screen layout or behaviour changes.
+PRESETS overlay are implemented in `kr-1/kr1_display.c`; the page/FX/knob,
+white-key, right-hand-black-key A/B/C, OP4/OP5 swing and PRESETS gestures are
+in `kr-1/kr1_module.c`. Keep this document in sync when the screen layout or
+behaviour changes.
