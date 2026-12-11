@@ -4,10 +4,6 @@ The generated headers are committed build artifacts; the build compiles them
 as-is and never regenerates them. Run ./scripts/gen-assets.sh by hand when
 the art or fonts change.
 
-kr.svg
-  The KR logo from the sibling kr79 web UI (MIT), public/assets/kr.svg.
-  Rasterized offline to RGB565 by ../tools/gen_assets.py into kr_logo.h.
-
 note-straight.png, note-swung.png
   Generated from Noto Music by ../tools/make_note_icons.py. The icons use
   the quarter-note glyph (a black notehead and stem) and draw the beams

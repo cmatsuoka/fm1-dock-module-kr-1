@@ -5,10 +5,7 @@
 #include "kr1_assets.h"
 #include "kr1_display.h"
 #include "kr1_font.h"
-#include "kr_logo.h"
 #include "kr_notes.h"
-
-#define KR1_SPLASH_MS 1000u
 
 #define C_PANEL      HB_RGB(54, 55, 47)
 #define C_PANEL_DARK HB_RGB(44, 45, 39)
@@ -39,7 +36,6 @@
 
 static const hb_host_t *H;
 
-static uint32_t splash_started, splash_done, splash_t0;
 static uint32_t have_drawn;
 static uint32_t c_view;                         /* 0 idle, 1 detail, 2 presets, 3 focus, 4 menu */
 static uint32_t c_group, c_var, c_running, c_beat, c_tempo, c_swing, c_mode, c_lamps;
@@ -49,13 +45,6 @@ static uint32_t c_detail_group, c_presets_index;
 static uint32_t c_page, c_fx_mode, c_save_notice;
 static uint32_t c_gv0, c_gv1, c_gv2, c_gv3, c_gv4, c_gv5;
 static uint32_t c_gp0, c_gp1, c_gp2, c_gp3, c_gp4, c_gp5;
-
-static uint16_t logo_ram[KR_LOGO_W * KR_LOGO_H];
-static uint32_t logo_w, logo_h, logo_ready;
-
-#ifdef KR1_TEST
-int kr1_test_logo_missing;
-#endif
 
 static const char *const GROUP_NAME[16][3] = {
     { "WALTZ", "JAZZ WALTZ", "ROCK WALTZ" },
@@ -288,45 +277,6 @@ static uint32_t variation_index(uint32_t rhythm)
 static uint16_t row_colour(uint32_t vi)
 {
     return vi == 0u ? C_ROW_A : vi == 1u ? C_ROW_B : vi == 2u ? C_ROW_C : C_PRINT;
-}
-
-static void stage_logo(void)
-{
-    const uint16_t *p;
-    uint32_t w, h, i;
-
-    if (logo_ready)
-        return;
-#ifdef KR1_TEST
-    if (kr1_test_logo_missing)
-        return;
-#endif
-    p = kr1_logo_bitmap(&w, &h);
-    if (!p || w == 0u || h == 0u || w * h > sizeof logo_ram / sizeof logo_ram[0])
-        return;
-    for (i = 0; i < w * h; i++)
-        logo_ram[i] = p[i];
-    logo_w = w;
-    logo_h = h;
-    logo_ready = 1u;
-}
-
-static void draw_splash(void)
-{
-    H->fill(0, 0, 240, 240, C_PANEL);
-    stage_logo();
-    if (logo_ready) {
-        H->blit((240 - (int32_t)logo_w) / 2, 42, (int32_t)logo_w,
-                (int32_t)logo_h, logo_ram);
-    } else {
-        text_strip(0, 52, 240, 1, "KR-1", C_PRINT, C_PANEL, 1);
-    }
-    H->fill(40, 110, 160, 2, C_ORANGE);
-    font_strip(0, 120, 240, &kr1_font_display, "KR-1", C_PRINT, C_PANEL, 1);
-    font_strip(0, 156, 240, &kr1_font_small_bold, "FOR FM1-DOCK", C_PRINT,
-               C_PANEL, 1);
-    font_strip(0, 180, 240, &kr1_font_small, "powered by libkrypton 0.3.0",
-               C_DIM, C_PANEL, 1);
 }
 
 static void draw_beat_lamp(uint32_t i, uint32_t lit)
@@ -1255,11 +1205,7 @@ static void draw_menu(const kr1_settings_t *s, uint32_t sel, uint32_t full)
 void kr1_display_reset(const hb_host_t *h)
 {
     H = h;
-    splash_started = 0u;
-    splash_done = 0u;
-    splash_t0 = 0u;
     have_drawn = 0u;
-    logo_ready = 0u;
     c_view = 0xFFFFFFFFu;
     c_save_notice = 0u;
 }
@@ -1271,21 +1217,6 @@ void kr1_display_draw(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     uint32_t notice_changed = notice != c_save_notice;
     uint32_t view_before = c_view;
 
-    if (!splash_started) {
-        splash_started = 1u;
-        splash_t0 = H->ms();
-        draw_splash();
-        return;
-    }
-    if (!splash_done) {
-        if (H->ms() - splash_t0 < KR1_SPLASH_MS) {
-            if (full)
-                draw_splash();
-            return;
-        }
-        splash_done = 1u;
-        full = 1u;
-    }
     if (notice_changed)
         full = 1u;
     if (view->menu_active)

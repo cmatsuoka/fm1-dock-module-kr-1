@@ -4,7 +4,6 @@
 
 #include <stdint.h>
 
-const uint16_t *kr1_logo_bitmap(uint32_t *w, uint32_t *h);
 const uint16_t *kr1_note_straight(uint32_t *w, uint32_t *h);
 const uint16_t *kr1_note_swung(uint32_t *w, uint32_t *h);
 

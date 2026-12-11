@@ -4,15 +4,7 @@
 #include <stdint.h>
 
 #include "kr1_assets.h"
-#include "kr_logo.h"
 #include "kr_notes.h"
-
-const uint16_t *kr1_logo_bitmap(uint32_t *w, uint32_t *h)
-{
-    *w = KR_LOGO_W;
-    *h = KR_LOGO_H;
-    return kr_logo;
-}
 
 const uint16_t *kr1_note_straight(uint32_t *w, uint32_t *h)
 {

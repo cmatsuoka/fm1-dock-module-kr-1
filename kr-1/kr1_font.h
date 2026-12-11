@@ -5,7 +5,7 @@
  * 1 bpp glyphs for ASCII 32..126 with per-glyph advances. Do not
  * edit this file by hand.
  *
- * Include from one translation unit, as with kr_logo.h. Only these
+ * Include from one translation unit, as with kr_notes.h. Only these
  * bitmaps are used by the module; the fonts are generator input. */
 #pragma once
 

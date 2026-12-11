@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Host-side tests for the KR-1 module: the defaults and tapers, the mixer
  * against a direct libkrypton build, dense-pattern levels, the panel gesture
- * logic, the knob focus view, the splash and the settings record. The module
+ * logic, the knob focus view and the settings record. The module
  * code is compiled unchanged; this file supplies the fm1-dock host table. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -608,9 +608,7 @@ static void boot_idle(void)
 {
     module_init();
     now_ms = 0u;
-    hb_module.draw(1u);                        /* the splash starts */
-    now_ms = 2000u;
-    hb_module.draw(0u);                        /* leave it for the idle view */
+    hb_module.draw(1u);                        /* the idle view */
 }
 
 static void focus_draw(void)
@@ -687,35 +685,7 @@ static void test_focus_view(void)
     hb_module.release();
 }
 
-/* ---- splash and persistence ----------------------------------------- */
-
-static void test_splash(void)
-{
-    module_init();
-    now_ms = 0u;
-    hb_module.draw(1u);
-    CHECK(blit_count == 1u && blit_w > 0u && blit_h > 0u,
-          "splash logo blit %u", (unsigned)blit_count);
-    CHECK(!text_has("STOP"), "splash drew the idle status");
-    hb_module.draw(1u);
-    CHECK(blit_count == 2u, "splash did not redraw on full");
-
-    now_ms = 1000u;
-    hb_module.draw(0u);
-    CHECK(text_has("STOP"), "idle status after the splash");
-    CHECK(text_has("ONLY"), "idle swing mode after the splash");
-    CHECK(blit_count == 2u, "the splash came back after it finished");
-    hb_module.release();
-
-    module_init();                             /* the text fallback */
-    kr1_test_logo_missing = 1;
-    now_ms = 0u;
-    hb_module.draw(1u);
-    CHECK(blit_count == 0u, "fallback still blitted a logo");
-    CHECK(text_has("KR-1"), "fallback did not draw the module name");
-    kr1_test_logo_missing = 0;
-    hb_module.release();
-}
+/* ---- persistence ---------------------------------------------------- */
 
 static void test_persistence(void)
 {
@@ -749,7 +719,7 @@ static void test_persistence(void)
     /* SAVE is ignored while the transport runs. */
     module_init();
     now_ms = 0u;
-    hb_module.draw(1u);                        /* start the splash */
+    hb_module.draw(1u);                        /* idle screen */
     now_ms = 1000u;
     hb_module.draw(0u);                        /* idle screen */
     ui_button(HB_BTN_PLAY);
@@ -766,7 +736,7 @@ static void test_persistence(void)
     /* SAVE writes the whole record and acknowledges it on screen. */
     module_init();
     now_ms = 0u;
-    hb_module.draw(1u);                        /* start the splash */
+    hb_module.draw(1u);                        /* idle screen */
     now_ms = 1000u;
     hb_module.draw(0u);                        /* idle screen */
     ui_encoder(HB_ENC_KNOB1, 25);              /* swing 50 -> 100 */
@@ -804,7 +774,6 @@ int main(void)
     test_abc();
     test_presets_wrap();
     test_focus_view();
-    test_splash();
     test_persistence();
 
     if (failures) {

@@ -66,8 +66,8 @@ rhythm names and the active variation use the lighter print-row colours.
 - **Small labels** (knob tick labels, `START/STOP`, `INTRO`/`FILL IN`,
   `SWING`, `ONLY`/`ALL`): a custom 1 bpp bitmap font, rasterized from
   Determination at its native 12 px size and cropped to a 13 px cell.
-- **Display text** (rhythm name, knob values, splash `KR-1`): a custom
-  20 px bold 1 bpp bitmap font from DejaVu Sans Mono.
+- **Display text** (rhythm name, knob values): a custom 20 px bold 1 bpp
+  bitmap font from DejaVu Sans Mono.
 - The host 16 px font has one weight. Bold mid-size text (`RUN`/`STOP`, BPM,
   A/B/C letters, headers and captions) is drawn twice with a 1 px offset.
 - The three custom variants cost about **10.1 KiB** of flash
@@ -227,18 +227,6 @@ following libkrypton's reverse-log taper rather than the knob position.
   `KRYPTON_SWING_ONLY` / `KRYPTON_SWING_ALL_RHYTHMS` order. It reflects the
   physical OP4 / OP5 black keys and lights the selected key's LED.
 
-## Splash screen
-
-- Draw it on the first `draw()` pass of a module start.
-- Use the rasterized KR logo, centred, with the text:
-  - `KR-1` (20 px bold display font)
-  - `FOR FM1-DOCK` (small font)
-  - `powered by libkrypton 0.3.0` (small font)
-- Hold for about 1 to 1.5 seconds. It must be non-blocking: keep rendering
-  audio and do not delay `init()`.
-- Fade or clear to the idle screen; no animation framework is needed.
-- If the logo data is absent, fall back to the module name in text.
-
 ## PRESETS browse overlay (phase 2)
 
 - Turning PRESETS walks a single linear list of all 48 named rhythms, in panel
@@ -362,7 +350,6 @@ seconds without a detent, or immediately on a key/button press.
   those changes.
 - Knob focus: redraw the value/arc on each detent; return to idle on timeout.
 - Key detail: show while the key is held, or for a short timeout after a tap.
-- Splash: draw once, hold about 1 second, then clear to idle.
 - Idle: repaint only when the selected rhythm, variation, running state or
   lamps change; cache or draw static key-bed art once.
 
@@ -383,7 +370,6 @@ files are the easiest to read.
 | `06-knob-group-volume-small` | small group volume knob |
 | `07-knob-group-pan-small` | small group pan knob |
 | `08-knob-group-send-small` | future reverb/send reference only |
-| `09-splash` | splash |
 | `10-key-detail-lower` | lower-row key detail |
 | `11-key-detail-upper` | upper-row key detail |
 
@@ -414,8 +400,8 @@ record. The mixer page is a session view: the module always starts on MAIN.
 
 ## Asset regeneration
 
-The build compiles the committed generated headers (`kr_logo.h`,
-`kr_notes.h`, `kr1_font.h`); it never rasterizes art or runs a font/glyph
+The build compiles the committed generated headers (`kr_notes.h`,
+`kr1_font.h`); it never rasterizes art or runs a font/glyph
 generator. Regenerate the headers by hand when the art or fonts change:
 
 ```sh
@@ -429,7 +415,7 @@ the regenerated headers together. Never hand-edit the generated headers.
 
 ## Implementation reference
 
-The splash, idle screen, mixer pages, knob focus view, key detail view and
+The idle screen, mixer pages, knob focus view, key detail view and
 PRESETS overlay are implemented in `kr-1/kr1_display.c`; the page/FX/knob,
 white-key, right-hand-black-key A/B/C, OP4/OP5 swing and PRESETS gestures are
 in `kr-1/kr1_module.c`. Keep this document in sync when the screen layout or

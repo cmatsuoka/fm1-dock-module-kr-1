@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* KR-1's screen: the splash, the idle/main rhythm screen, the key detail view,
+/* KR-1's screen: the idle/main rhythm screen, the key detail view,
  * the PRESETS browse overlay and the knob focus view. The display never calls
  * libkrypton. It reads the settings for the selected rhythm and the mixer
  * values and the mailbox snapshot for the playhead, so everything it shows is
@@ -43,8 +43,7 @@ void kr1_display_draw(const kr1_settings_t *s, const kr1_snapshot_t *snap,
                       const kr1_view_t *view, uint32_t full);
 
 #ifdef KR1_TEST
-/* Hooks for the host-side display tests. */
-extern int kr1_test_logo_missing;
+/* Hook for the host-side display tests. */
 const char *kr1_focus_label(uint32_t kind, uint32_t group, uint32_t fx,
                             uint32_t i, uint32_t *big);
 #endif
