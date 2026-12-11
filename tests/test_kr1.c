@@ -128,7 +128,7 @@ static uint8_t led_state[LED_STATE_N];
 static void host_led(uint32_t id, uint32_t on)
 {
     if (id < LED_STATE_N)
-        led_state[id] = (uint8_t)(on == 1u);
+        led_state[id] = (uint8_t)on;           /* 0 off, 1 lit, 2 the glow */
 }
 
 static uint32_t host_rand(void)
@@ -623,6 +623,48 @@ static void test_led_resync(void)
     hb_module.release();
 }
 
+static void test_button_leds(void)
+{
+    module_init();
+    hb_module.draw(1);
+    CHECK(led_state[HB_BTN_GLO] == 2u, "GLO not glowing on MAIN");
+    CHECK(led_state[HB_BTN_SEL] == 2u, "SEL not glowing on MAIN");
+    CHECK(led_state[HB_BTN_HOME] == 2u, "HOME not glowing on MAIN");
+    CHECK(led_state[HB_BTN_SEQ] == 2u, "SEQ not glowing on MAIN");
+    CHECK(led_state[HB_BTN_PLAY] == 2u, "PLAY not glowing while stopped");
+    CHECK(led_state[HB_BTN_SAVE] == 2u, "SAVE not glowing while stopped");
+    CHECK(led_state[HB_BTN_FX] == 0u, "FX lit on MAIN");
+    CHECK(led_state[HB_BTN_REC] == 0u, "REC lit on MAIN");
+
+    /* Running: PLAY lit, SAVE no longer valid. */
+    ui_button(HB_BTN_PLAY);
+    drain_block();
+    hb_module.draw(0);
+    CHECK(led_state[HB_BTN_PLAY] == 1u, "PLAY not lit while running");
+    CHECK(led_state[HB_BTN_SAVE] == 0u, "SAVE glowing while running");
+
+    /* A mixer page lights SEL and makes FX valid. */
+    ui_button(HB_BTN_SEL);
+    drain_block();
+    hb_module.draw(0);
+    CHECK(led_state[HB_BTN_SEL] == 1u, "SEL not lit on a mixer page");
+    CHECK(led_state[HB_BTN_FX] == 2u, "FX not glowing on a mixer page");
+
+    /* The GLOBAL menu: GLO lit, HOME glows, PLAY keeps its running state. */
+    ui_button(HB_BTN_GLO);
+    hb_module.draw(0);
+    CHECK(led_state[HB_BTN_GLO] == 1u, "GLO not lit in the menu");
+    CHECK(led_state[HB_BTN_HOME] == 2u, "HOME not glowing in the menu");
+    CHECK(led_state[HB_BTN_SEL] == 0u, "SEL lit in the menu");
+    CHECK(led_state[HB_BTN_SEQ] == 0u, "SEQ lit in the menu");
+    CHECK(led_state[HB_BTN_PLAY] == 1u, "PLAY unlit while running in the menu");
+
+    ui_button(HB_BTN_HOME);                    /* close the menu */
+    hb_module.draw(0);
+    CHECK(led_state[HB_BTN_GLO] == 2u, "GLO not glowing after the menu");
+    hb_module.release();
+}
+
 static void test_presets_wrap(void)
 {
     kr1_snapshot_t s;
@@ -813,6 +855,7 @@ int main(void)
     test_group_masks();
     test_abc();
     test_led_resync();
+    test_button_leds();
     test_presets_wrap();
     test_focus_view();
     test_persistence();

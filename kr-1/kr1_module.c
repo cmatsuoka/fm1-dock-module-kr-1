@@ -20,6 +20,7 @@
 
 #define KR1_BLOCK 256u
 #define KR1_SAMPLE_RATE 44100u
+#define KR1_BTN_COUNT 14u
 
 static const hb_host_t *H;
 static krypton_context ctx;
@@ -121,7 +122,7 @@ static uint32_t presets_t0;
 static uint16_t led_mask;
 static uint32_t led_variation = ~0u;
 static uint32_t led_swing_mode = ~0u;
-static uint32_t led_play = ~0u;
+static uint8_t led_btn[14];
 
 /* Knob focus view: which knob was turned last and when, so it returns to the
  * idle screen on a timeout. The FX mode is persisted; the page is not. */
@@ -268,6 +269,43 @@ static void update_control_leds(uint32_t force)
         H->led(HB_LED_KEY(SWING_KEY_ONLY), mode == 0u ? 1u : 0u);
         H->led(HB_LED_KEY(SWING_KEY_ALL), mode == 1u ? 1u : 0u);
         led_swing_mode = mode;
+    }
+}
+
+/* The fm1-dock light convention, as the sibling modules use it: a button
+ * that does something in the current view glows dimly (2), the open view's
+ * own button and a running transport are lit (1), and the rest are off (0).
+ * SEL and HOME are driven here too. The host's picker saves and restores the
+ * SEL LED around its own use; it does not drive HOME. */
+static void update_button_leds(uint32_t force)
+{
+    uint8_t want[KR1_BTN_COUNT];
+    uint32_t saved_ok = !run_want && !snapshot.running;
+    uint32_t i;
+
+    for (i = 0u; i < KR1_BTN_COUNT; i++)
+        want[i] = 0u;
+
+    if (menu_active) {
+        want[HB_BTN_GLO] = 1u;                  /* the menu's own button */
+        want[HB_BTN_HOME] = 2u;                 /* also closes the menu */
+    } else {
+        want[HB_BTN_GLO] = 2u;
+        want[HB_BTN_SEL] = page != 0u ? 1u : 2u; /* a mixer page is open */
+        want[HB_BTN_HOME] = 2u;
+        want[HB_BTN_FX] = page != 0u ? 2u : 0u;  /* VOLUME/PAN on a mixer page */
+        want[HB_BTN_SAVE] = saved_ok ? 2u : 0u;  /* ignored while playing */
+        want[HB_BTN_SEQ] = 2u;                  /* intro/fill */
+        want[HB_BTN_PLAY] = run_want ? 1u : 2u;
+    }
+    if (run_want)
+        want[HB_BTN_PLAY] = 1u;                 /* the transport still runs */
+
+    for (i = 0u; i < KR1_BTN_COUNT; i++) {
+        if (force || want[i] != led_btn[i]) {
+            H->led(i, want[i]);
+            led_btn[i] = want[i];
+        }
     }
 }
 
@@ -560,7 +598,11 @@ static int init(const hb_host_t *h)
     led_mask = 0u;
     led_variation = ~0u;
     led_swing_mode = ~0u;
-    led_play = ~0u;
+    {
+        uint32_t b;
+        for (b = 0u; b < KR1_BTN_COUNT; b++)
+            led_btn[b] = 0xFFu;
+    }
     focus_kind = KR1_FOCUS_NONE;
     focus_group = 0u;
     focus_t0 = 0u;
@@ -576,9 +618,9 @@ static int init(const hb_host_t *h)
         for (g = 0u; g < 16u; g++)
             H->led(HB_LED_KEY(GROUP_TO_KEY[g]), 0u);
     }
-    H->led(HB_BTN_PLAY, 0u);
     update_key_leds(0u, 0u);
     update_control_leds(0u);
+    update_button_leds(1u);
     kr1_display_reset(H);
 
     H->log_u32("kr1: arena used ", (uint32_t)kr1_arena_used());
@@ -602,9 +644,12 @@ static void release(void)
         dirty = 0u;
         save_automatic();
     }
-    H->led(HB_BTN_PLAY, 0u);
     {
         uint32_t g;
+        for (g = 0u; g < KR1_BTN_COUNT; g++) {
+            H->led(g, 0u);
+            led_btn[g] = 0xFFu;
+        }
         for (g = 0u; g < 16u; g++)
             H->led(HB_LED_KEY(GROUP_TO_KEY[g]), 0u);
         for (g = 0u; g < 3u; g++)
@@ -615,7 +660,6 @@ static void release(void)
     led_mask = 0u;
     led_variation = ~0u;
     led_swing_mode = ~0u;
-    led_play = ~0u;
     was_running = 0u;
     run_want = 0u;
 }
@@ -781,6 +825,8 @@ static void ui(uint32_t ev, int32_t arg)
                 post_midi_config();
             }
         }
+        if (kind == HB_EV_BTN_DOWN)
+            update_button_leds(0u);
         return;
     }
 
@@ -797,14 +843,11 @@ static void ui(uint32_t ev, int32_t arg)
         } else if (id == HB_BTN_PLAY) {
             run_want = !run_want;
             kr1_request_post(run_want ? KR1_REQ_START : KR1_REQ_STOP, 0, 0);
-            H->led(HB_BTN_PLAY, run_want ? 1u : 0u);
         } else if (id == HB_BTN_SEQ) {
             /* A stopped intro/fill press starts the transport, so the next
              * PLAY press must stop it instead of restarting from step 1. */
-            if (!run_want) {
+            if (!run_want)
                 run_want = 1u;
-                H->led(HB_BTN_PLAY, 1u);
-            }
             kr1_request_post(KR1_REQ_INTRO_FILL, 0, 0);
             request_snapshot();
         } else if (id == HB_BTN_SEL) {
@@ -933,6 +976,8 @@ static void ui(uint32_t ev, int32_t arg)
     default:
         break;
     }
+    if (kind == HB_EV_BTN_DOWN)
+        update_button_leds(0u);
 }
 
 static void draw(uint32_t full)
@@ -970,10 +1015,7 @@ static void draw(uint32_t full)
 
     update_key_leds(snapshot.running ? 1u : 0u, full);
     update_control_leds(full);
-    if (full || run_want != led_play) {
-        H->led(HB_BTN_PLAY, run_want ? 1u : 0u);
-        led_play = run_want;
-    }
+    update_button_leds(full);
 
     ui_view.page = page;
     ui_view.detail_active = detail_active;
