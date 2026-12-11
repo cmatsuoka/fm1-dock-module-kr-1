@@ -650,12 +650,13 @@ static void test_button_leds(void)
     CHECK(led_state[HB_BTN_SEL] == 1u, "SEL not lit on a mixer page");
     CHECK(led_state[HB_BTN_FX] == 2u, "FX not glowing on a mixer page");
 
-    /* The GLOBAL menu: GLO lit, HOME glows, PLAY keeps its running state. */
+    /* The GLOBAL menu: GLO lit, HOME and SEL glow, PLAY keeps its running
+     * state. */
     ui_button(HB_BTN_GLO);
     hb_module.draw(0);
     CHECK(led_state[HB_BTN_GLO] == 1u, "GLO not lit in the menu");
     CHECK(led_state[HB_BTN_HOME] == 2u, "HOME not glowing in the menu");
-    CHECK(led_state[HB_BTN_SEL] == 0u, "SEL lit in the menu");
+    CHECK(led_state[HB_BTN_SEL] == 2u, "SEL not glowing in the menu");
     CHECK(led_state[HB_BTN_SEQ] == 0u, "SEQ lit in the menu");
     CHECK(led_state[HB_BTN_PLAY] == 1u, "PLAY unlit while running in the menu");
 

@@ -2,10 +2,19 @@
 #include <stdint.h>
 
 #include "hb_module.h"
+#include "krypton.h"
 #include "kr1_assets.h"
 #include "kr1_display.h"
 #include "kr1_font.h"
 #include "kr_notes.h"
+
+/* The GLOBAL menu's top line. Keep KR1_VERSION in step with module.cfg. */
+#define KR1_VERSION "1"
+#define KR1_STR_(x) #x
+#define KR1_STR(x) KR1_STR_(x)
+#define KR1_KRYPTON_VERSION KR1_STR(KRYPTON_VERSION_MAJOR) "." \
+                            KR1_STR(KRYPTON_VERSION_MINOR) "." \
+                            KR1_STR(KRYPTON_VERSION_PATCH)
 
 #define C_PANEL      HB_RGB(54, 55, 47)
 #define C_PANEL_DARK HB_RGB(44, 45, 39)
@@ -1152,18 +1161,31 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
 
 /* ---- GLOBAL / MIDI menu ------------------------------------------------- */
 
-static void draw_menu_row(int32_t y, uint32_t sel, const char *label,
+#define MENU_ROW_TOP 58
+#define MENU_ROW_H   28
+#define MENU_TEXT_H  16
+
+static void draw_menu_row(int32_t top, uint32_t sel, const char *label,
                           const char *value, uint32_t dim)
 {
-    H->fill(0, y - 4, 240, 28, C_BLACK);
-    if (sel) {
-        H->fill(20, y - 3, 200, 1, C_PRINT);
-        H->fill(20, y + 20, 200, 1, C_PRINT);
-        H->fill(20, y - 3, 1, 24, C_PRINT);
-        H->fill(219, y - 3, 1, 24, C_PRINT);
-    }
-    H->text(28, y, 112, 0, label, sel ? C_PRINT : C_DIM, 0);
-    H->text(150, y, 70, 0, value, dim ? C_DIM : sel ? C_ROW_A : C_PRINT, 0);
+    uint16_t bg = sel ? C_HILITE : C_BLACK;
+
+    H->fill(0, top, 240, MENU_ROW_H, bg);
+    H->cv_begin(240, MENU_TEXT_H, bg);
+    H->cv_text(12, 0, 0, label, sel ? C_ROW_A : C_PRINT);
+    H->cv_text(150, 0, 0, value, dim ? C_DIM : sel ? C_ROW_A : C_PRINT);
+    H->cv_blit(0, top + (MENU_ROW_H - MENU_TEXT_H) / 2);
+}
+
+static void draw_menu_header(void)
+{
+    const char *lib = "libkrypton " KR1_KRYPTON_VERSION;
+    int32_t w = H->text_w(0, lib);
+
+    H->text(8, 8, 120, 0, "VER " KR1_VERSION, C_ROW_A, 0);
+    H->text(232 - w, 8, w, 0, lib, C_DIM, 0);
+    H->fill(0, 26, 240, 1, C_KEY_EDGE);
+    H->text(0, 36, 240, 0, "OPTIONS", C_DIM, 1);
 }
 
 static void draw_menu(const kr1_settings_t *s, uint32_t sel, uint32_t full)
@@ -1177,21 +1199,18 @@ static void draw_menu(const kr1_settings_t *s, uint32_t sel, uint32_t full)
 
     if (fresh) {
         H->fill(0, 0, 240, 240, C_BLACK);
-        H->text(0, 10, 240, 1, "GLOBAL", C_PRINT, 1);
-
-        draw_menu_row(64, sel == 0u, "MIDI", s->midi_on ? "ON" : "OFF", 0u);
-        draw_menu_row(100, sel == 1u, "SYNC", ext ? "EXT" : "OFF", dim);
-#ifdef KR1_MIDI_IN
-        s_uint(t, s->midi_ch);
-        draw_menu_row(136, sel == 2u, "CHANNEL", t, dim);
-#endif
-
-        H->text(0, 192, 240, 0, "SELECT: MOVE", C_DIM, 1);
-        H->text(0, 212, 240, 0, "ALGORITHM: EDIT", C_DIM, 1);
-    } else {
+        draw_menu_header();
+        H->text(0, 212, 240, 0, "SEL: CHANGE    HOME: BACK", C_DIM, 1);
+    }
+    {
         uint32_t row[3] = { 0u, 0u, 0u };
 
-        if (s->midi_on != c_midi_on) {
+        if (fresh) {
+            row[0] = row[1] = 1u;
+#ifdef KR1_MIDI_IN
+            row[2] = 1u;
+#endif
+        } else if (s->midi_on != c_midi_on) {
             row[0] = row[1] = 1u;
 #ifdef KR1_MIDI_IN
             row[2] = 1u;
@@ -1210,14 +1229,16 @@ static void draw_menu(const kr1_settings_t *s, uint32_t sel, uint32_t full)
         }
 
         if (row[0])
-            draw_menu_row(64, sel == 0u, "MIDI", s->midi_on ? "ON" : "OFF",
-                          0u);
+            draw_menu_row(MENU_ROW_TOP + 0 * MENU_ROW_H, sel == 0u, "MIDI",
+                          s->midi_on ? "ON" : "OFF", 0u);
         if (row[1])
-            draw_menu_row(100, sel == 1u, "SYNC", ext ? "EXT" : "OFF", dim);
+            draw_menu_row(MENU_ROW_TOP + 1 * MENU_ROW_H, sel == 1u, "SYNC",
+                          ext ? "EXT" : "OFF", dim);
 #ifdef KR1_MIDI_IN
         if (row[2]) {
             s_uint(t, s->midi_ch);
-            draw_menu_row(136, sel == 2u, "CHANNEL", t, dim);
+            draw_menu_row(MENU_ROW_TOP + 2 * MENU_ROW_H, sel == 2u, "CHANNEL",
+                          t, dim);
         }
 #endif
     }

@@ -35,7 +35,7 @@ transport in the audio interrupt.
 
 - **Mid-size text** (status line, PRESETS rows, key-detail names, headers
   and captions): the host's 16 px module font.
-- **Menu title**: the host's 32 px font, used only for `GLOBAL`.
+- **Menu title**: the host's 16 px font, used only for `OPTIONS`.
 - **Small labels** (knob tick labels, `START/STOP`, `INTRO`/`FILL IN`,
   `SWING`, `ONLY`/`ALL`): a custom 1 bpp bitmap font, rasterized from
   Determination at its native 12 px size and cropped to a 13 px cell.
@@ -141,9 +141,9 @@ On a mixer page (`VOL 1`/`VOL 2`): `SEL` is lit (a non-MAIN page is open),
 `FX` glows, and `GLO`, `HOME`, `SEQ`, `SAVE` and `PLAY` follow the same rules
 as on MAIN.
 
-In the GLOBAL menu: `GLO` is lit (the open view's own button), `HOME` glows
-(it closes the menu), and the other button LEDs are off. `PLAY` stays lit if
-the transport is running.
+In the GLOBAL menu: `GLO` is lit (the open view's own button), `HOME` and
+`SEL` glow (`SEL` changes the value), and the other button LEDs are off.
+`PLAY` stays lit if the transport is running.
 
 The host's module picker temporarily drives the `SEL` LED and restores the
 module's LED state when it closes. A full redraw re-asserts all button LEDs
@@ -363,9 +363,12 @@ module always starts on MAIN.
 
 ## GLOBAL menu (MIDI)
 
-`GLO` opens a full-screen menu; `GLO` or `HOME` closes it. The `SELECT`
-encoder moves between the rows and the `ALGORITHM` encoder edits the
-highlighted value. No other control acts while the menu is open.
+`GLO` opens a full-screen menu; `GLO` or `HOME` closes it. The `PRESETS`
+encoder moves between the rows; the `SELECT` encoder or the `SEL` button
+changes the highlighted value. No other control acts while the menu is open.
+The top line reads the module version on the left and the libkrypton version
+on the right, and the bottom line is the usual `SEL: CHANGE    HOME: BACK`
+hint.
 
 | Row | Values | Meaning |
 |---|---|---|
