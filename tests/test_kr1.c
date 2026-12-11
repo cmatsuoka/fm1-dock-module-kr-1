@@ -619,25 +619,23 @@ static void focus_draw(void)
 
 static void test_focus_view(void)
 {
-    uint32_t big;
-
-    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_TEMPO, 0u, 0u, 0u, &big), "SLOW") == 0 && big,
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_TEMPO, 0u, 0u, 0u), "SLOW") == 0,
           "tempo start label");
-    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_TEMPO, 0u, 0u, 10u, &big), "FAST") == 0 && big,
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_TEMPO, 0u, 0u, 10u), "FAST") == 0,
           "tempo end label");
-    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_MASTER, 0u, 0u, 0u, &big), "MIN") == 0 && big,
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_MASTER, 0u, 0u, 0u), "MIN") == 0,
           "master start label");
-    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_MASTER, 0u, 0u, 10u, &big), "MAX") == 0 && big,
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_MASTER, 0u, 0u, 10u), "MAX") == 0,
           "master end label");
-    CHECK(kr1_focus_label(KR1_FOCUS_SWING, 0u, 0u, 0u, &big) == 0,
+    CHECK(kr1_focus_label(KR1_FOCUS_SWING, 0u, 0u, 0u) == 0,
           "swing has no text labels");
-    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_GROUP, 0u, 0u, 0u, &big), "0") == 0 && big,
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_GROUP, 0u, 0u, 0u), "0") == 0,
           "volume start label");
-    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_GROUP, 0u, 0u, 10u, &big), "MAX") == 0 && big,
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_GROUP, 0u, 0u, 10u), "MAX") == 0,
           "volume end label");
-    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_GROUP, 0u, 1u, 0u, &big), "L") == 0 && big,
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_GROUP, 0u, 1u, 0u), "L") == 0,
           "pan start label");
-    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_GROUP, 0u, 1u, 10u, &big), "R") == 0 && big,
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_GROUP, 0u, 1u, 10u), "R") == 0,
           "pan end label");
 
     boot_idle();

@@ -70,8 +70,8 @@ rhythm names and the active variation use the lighter print-row colours.
   bitmap font from DejaVu Sans Mono.
 - The host 16 px font has one weight. Bold mid-size text (`RUN`/`STOP`, BPM,
   A/B/C letters, headers and captions) is drawn twice with a 1 px offset.
-- The three custom variants cost about **10.1 KiB** of flash
-  (small regular, small bold, 20 px bold); the host font adds no glyph data.
+- The two custom variants cost about **7.4 KiB** of flash
+  (small and 20 px bold); the host font adds no glyph data.
   Drawing them into the host canvas adds no module RAM.
 - The glyph data is generated into `kr-1/kr1_font.h` by
   `kr-1/tools/gen_font.py` and committed; no build step regenerates it. Use

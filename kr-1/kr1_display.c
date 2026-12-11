@@ -480,10 +480,10 @@ static void draw_swing_switch(uint32_t mode)
     const int32_t x = 162, y = 188;
 
     H->fill(x + 4, y + 20, 66, 20, C_KEY);
-    font_strip(x + 4, y + 24, 33, &kr1_font_small_bold, "ONLY",
+    font_strip(x + 4, y + 24, 33, &kr1_font_small, "ONLY",
                mode == KRYPTON_SWING_ONLY ? C_KEY : C_DIM,
                mode == KRYPTON_SWING_ONLY ? C_A : C_KEY, 1);
-    font_strip(x + 37, y + 24, 33, &kr1_font_small_bold, "ALL",
+    font_strip(x + 37, y + 24, 33, &kr1_font_small, "ALL",
                mode == KRYPTON_SWING_ALL_RHYTHMS ? C_KEY : C_DIM,
                mode == KRYPTON_SWING_ALL_RHYTHMS ? C_A : C_KEY, 1);
 }
@@ -495,20 +495,20 @@ static void draw_bottom(uint32_t running, uint32_t mode, uint32_t lamps)
     H->fill(0, 184, 240, 56, C_PANEL);
 
     H->fill(4, y, 84, 44, C_BTN);
-    font_strip(4, y + 4, 84, &kr1_font_small_bold, "START/STOP", C_KEY, C_BTN,
+    font_strip(4, y + 4, 84, &kr1_font_small, "START/STOP", C_KEY, C_BTN,
                1);
     play_icon(4 + 12, y + 21);
     draw_start_lamp(running);
 
     H->fill(94, y, 62, 44, C_INTRO_BG);
-    font_strip(94, y + 15, 62, &kr1_font_small_bold, "INTRO", C_DIM,
+    font_strip(94, y + 15, 62, &kr1_font_small, "INTRO", C_DIM,
                C_INTRO_BG, 1);
-    font_strip(94, y + 29, 62, &kr1_font_small_bold, "FILL IN", C_DIM,
+    font_strip(94, y + 29, 62, &kr1_font_small, "FILL IN", C_DIM,
                C_INTRO_BG, 1);
     draw_intro_fill_lamps(lamps);
 
     H->fill(162, y, 74, 44, C_INTRO_BG);
-    font_strip(162, y + 2, 74, &kr1_font_small_bold, "SWING", C_DIM,
+    font_strip(162, y + 2, 74, &kr1_font_small, "SWING", C_DIM,
                C_INTRO_BG, 1);
     draw_swing_switch(mode);
 }
@@ -953,36 +953,28 @@ static void blit_note(uint32_t swung, int32_t x, int32_t y)
  * The end positions are labelled even on a large knob, whose end ticks are
  * omitted. */
 static const char *focus_label(uint32_t kind, uint32_t group, uint32_t fx,
-                               uint32_t i, uint32_t *big)
+                               uint32_t i)
 {
     static const char *const DIGIT[10] = {
         "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"
     };
 
-    *big = 0u;
     switch (kind) {
     case KR1_FOCUS_TEMPO:
-        if (i == 0u) {
-            *big = 1u;
+        if (i == 0u)
             return "SLOW";
-        }
-        if (i == 10u) {
-            *big = 1u;
+        if (i == 10u)
             return "FAST";
-        }
         return DIGIT[i];
     case KR1_FOCUS_MASTER:
-        if (i == 0u || i == 10u) {
-            *big = 1u;
+        if (i == 0u || i == 10u)
             return i == 0u ? "MIN" : "MAX";
-        }
         return 0;
     case KR1_FOCUS_SWING:
         return 0;                              /* note bitmaps at the ends */
     case KR1_FOCUS_GROUP:
     default:
         if (i == 0u || i == 10u) {
-            *big = 1u;
             if (fx == 1u)
                 return i == 0u ? "L" : "R";
             return i == 0u ? "0" : "MAX";
@@ -993,9 +985,9 @@ static const char *focus_label(uint32_t kind, uint32_t group, uint32_t fx,
 
 #ifdef KR1_TEST
 const char *kr1_focus_label(uint32_t kind, uint32_t group, uint32_t fx,
-                            uint32_t i, uint32_t *big)
+                            uint32_t i)
 {
-    return focus_label(kind, group, fx, i, big);
+    return focus_label(kind, group, fx, i);
 }
 #endif
 
@@ -1005,13 +997,12 @@ static void draw_focus_labels(uint32_t kind, uint32_t group, uint32_t fx,
     uint32_t i;
 
     for (i = 0; i <= 10u; i++) {
-        uint32_t big = 0u;
-        const char *t = focus_label(kind, group, fx, i, &big);
+        const char *t = focus_label(kind, group, fx, i);
         int32_t x, y;
 
         tick_pos(FOCUS_CX, cy, (int32_t)r + 20, i, &x, &y);
         if (t) {
-            const kr1_font_t *f = big ? &kr1_font_small_bold : &kr1_font_small;
+            const kr1_font_t *f = &kr1_font_small;
             int32_t lw = font_text_w(f, t);
             font_strip(x - lw / 2, y - (int32_t)f->h / 2, lw, f, t, C_DIM,
                        C_PANEL, 0);

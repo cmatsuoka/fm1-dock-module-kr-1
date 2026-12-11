@@ -45,7 +45,7 @@ void kr1_display_draw(const kr1_settings_t *s, const kr1_snapshot_t *snap,
 #ifdef KR1_TEST
 /* Hook for the host-side display tests. */
 const char *kr1_focus_label(uint32_t kind, uint32_t group, uint32_t fx,
-                            uint32_t i, uint32_t *big);
+                            uint32_t i);
 #endif
 
 #endif /* KR1_DISPLAY_H */
