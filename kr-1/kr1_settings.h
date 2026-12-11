@@ -26,6 +26,19 @@
 #define KR1_DEFAULT_MIDI_SYNC 0u
 #define KR1_DEFAULT_MIDI_CH 10u        /* General MIDI percussion channel */
 
+/* The selected rhythm is packed like KRYPTON_RHYTHM(). Bit 15 is a module flag
+ * meaning no rhythm key is selected; the variation bits are still kept so the
+ * A/B/C selection survives clearing the rhythm. */
+#define KR1_RHYTHM_NONE_FLAG 0x8000u
+#define KR1_GROUP_NONE 16u
+#define KR1_RHYTHM_NONE(variation) \
+    ((uint16_t)((uint32_t)KR1_RHYTHM_NONE_FLAG | \
+                ((uint32_t)(variation) & 0x0Fu)))
+#define KR1_RHYTHM_GROUP(rhythm) (((uint32_t)(rhythm) >> 4) & 0x0Fu)
+#define KR1_RHYTHM_VARIATION(rhythm) ((uint32_t)(rhythm) & 0x0Fu)
+#define KR1_RHYTHM_IS_NONE(rhythm) \
+    (((uint32_t)(rhythm) & (uint32_t)KR1_RHYTHM_NONE_FLAG) != 0u)
+
 typedef struct kr1_settings {
     uint32_t magic;
     uint16_t version;

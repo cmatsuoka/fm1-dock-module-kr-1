@@ -284,6 +284,12 @@ static uint32_t variation_index(uint32_t rhythm)
     return 3u;
 }
 
+static uint32_t selected_group(const kr1_settings_t *s)
+{
+    return KR1_RHYTHM_IS_NONE(s->rhythm) ? KR1_GROUP_NONE
+                                        : KR1_RHYTHM_GROUP(s->rhythm);
+}
+
 static uint16_t row_colour(uint32_t vi)
 {
     return vi == 0u ? C_ROW_A : vi == 1u ? C_ROW_B : vi == 2u ? C_ROW_C : C_PRINT;
@@ -328,14 +334,19 @@ static void update_beat_lamps(uint32_t running, uint32_t beat)
 static void draw_name(uint32_t group, uint32_t vi)
 {
     char buf[40];
-    const char *name = group < 16u ? GROUP_NAME[group][vi < 3u ? vi : 0u]
-                                   : "KR-1";
+    const char *name = GROUP_NAME[group][vi < 3u ? vi : 0u];
     uint32_t col = row_colour(vi);
     int32_t tw;
 
+    H->fill(0, 24, 240, 30, C_PANEL);
+    if (group >= 16u) {
+        /* The custom font covers ASCII 32..90 only, so the lowercase
+         * "(none)" uses the host font. */
+        text_strip(0, 31, 240, 0, "(none)", C_DIM, C_PANEL, 1);
+        return;
+    }
     s_copy(buf, name);
     tw = font_text_w(&kr1_font_display, buf);
-    H->fill(0, 24, 240, 30, C_PANEL);
     if (tw <= 232) {
         font_strip(0, 27, 240, &kr1_font_display, buf, (uint16_t)col,
                    C_PANEL, 1);
@@ -596,7 +607,7 @@ static void draw_idle_full(const kr1_settings_t *s, uint32_t page, uint32_t grou
 static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
                       uint32_t page, uint32_t full)
 {
-    uint32_t group = ((uint32_t)s->rhythm >> 4) & 0x0Fu;
+    uint32_t group = selected_group(s);
     uint32_t vi = variation_index(s->rhythm);
     uint32_t running = snap->running ? 1u : 0u;
     uint32_t beat = running ? ((snap->step / 4u) & 7u) : 0xFFFFFFFFu;
@@ -727,7 +738,7 @@ static void draw_detail_art(uint32_t group, uint32_t vi)
 static void draw_detail(const kr1_settings_t *s, const kr1_snapshot_t *snap,
                         uint32_t page, uint32_t detail_group, uint32_t full)
 {
-    uint32_t group = ((uint32_t)s->rhythm >> 4) & 0x0Fu;
+    uint32_t group = selected_group(s);
     uint32_t vi = variation_index(s->rhythm);
     uint32_t running = snap->running ? 1u : 0u;
     uint32_t beat = running ? ((snap->step / 4u) & 7u) : 0xFFFFFFFFu;
@@ -850,7 +861,7 @@ static void draw_presets_overlay(uint32_t index)
 static void draw_presets(const kr1_settings_t *s, const kr1_snapshot_t *snap,
                          uint32_t index, uint32_t full)
 {
-    uint32_t group = ((uint32_t)s->rhythm >> 4) & 0x0Fu;
+    uint32_t group = selected_group(s);
     uint32_t vi = variation_index(s->rhythm);
     uint32_t running = snap->running ? 1u : 0u;
     uint32_t beat = running ? ((snap->step / 4u) & 7u) : 0xFFFFFFFFu;
@@ -1126,8 +1137,7 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
         running != c_running) {
         H->fill(0, 0, 240, 240, C_PANEL);
         draw_beat_lamps(running, beat);
-        draw_name(((uint32_t)s->rhythm >> 4) & 0x0Fu,
-                  variation_index(s->rhythm));
+        draw_name(selected_group(s), variation_index(s->rhythm));
         draw_status(s, running);
         H->cv_begin(240, 96, C_PANEL);
         draw_knob(FOCUS_CX, cy - FOCUS_CANVAS_Y, r, pos, large);
@@ -1153,7 +1163,7 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     c_focus_raw = raw;
     c_focus_page = page;
     c_focus_mode = s->fx_mode;
-    c_group = ((uint32_t)s->rhythm >> 4) & 0x0Fu;
+    c_group = selected_group(s);
     c_var = variation_index(s->rhythm);
     c_running = running;
     c_beat = beat;

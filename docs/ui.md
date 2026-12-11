@@ -226,21 +226,25 @@ STOP   120 BPM   SWING 67%   ONLY
 ## Rhythm selection and A/B/C behaviour
 
 - The 16 white keys map to groups 1..16, left to right.
-- Key-down adds the group to the asserted mask; key-up removes it
-  (momentary combination).
+- Key-down adds the group to the asserted mask. A short release latches it, so
+  keys pressed together stay selected together. A lone short press replaces
+  the selection with just that key, even when it was already selected.
+- A long press on a latched rhythm key releases just that key. This lets the
+  user clear the selection key by key, down to no button held. The empty mask
+  is passed to libkrypton and the rhythm name reads `(none)`.
 - The library resolves the mask: highest set bit wins, with the
   WALTZ/BALLAD/5/4 meter rules and the Swing-with-a-right-neighbour rule.
-- Light key LEDs from the asserted mask while running. With no key held, and
-  while stopped, light the currently selected group's key instead, so the
-  selected rhythm is always visible. Update only when the selection changes;
-  never poll the pattern view for this.
+- Light key LEDs from the latched mask. With no key latched, no rhythm key is
+  lit and the rhythm name reads `(none)`. Update only when the selection
+  changes; never poll the pattern view for this.
 - A/B/C are the right-hand black keys C#5 (`MONO`), D#5 (`POLY`) and F#5.
-  They latch the variation. A long press on the latched bank releases it to
-  `KRYPTON_VARIATION_NONE` (the group's intro/fill loop), or to the highest
-  bank still held.
+  They latch the variation. A long press on a latched bank releases just that
+  bank; the others stay latched, or the variation falls to
+  `KRYPTON_VARIATION_NONE` (the group's intro/fill loop) when none remain.
 - Multiple A/B/C masks may be passed as a union; show the resolved variation,
-  not the raw mask. A short press latches the gesture's highest variation, so
-  the result does not depend on the release order.
+  not the raw mask. A short press latches the gesture's banks, so the result
+  does not depend on the release order. A lone short press on a bank replaces
+  the selection with just that bank.
 - `PRESETS` sets group and variation. Pressing a white key afterwards changes
   only the group and keeps the current variation.
 - The black keys C#4 (`OP4`) and D#4 (`OP5`) are the swing ONLY/ALL switch;

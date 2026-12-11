@@ -376,6 +376,12 @@ static void test_settings_record(void)
     CHECK(t.swing_pct == 100u && t.master_pct == 100u &&
           t.group_pan_pct[0] == 100u, "sanitize did not clamp");
     CHECK(t.midi_ch == 10u, "sanitize did not restore the MIDI channel");
+
+    t.rhythm = KR1_RHYTHM_NONE(KRYPTON_VARIATION_B);
+    kr1_settings_sanitize(&t);
+    CHECK(KR1_RHYTHM_IS_NONE(t.rhythm) &&
+          KR1_RHYTHM_VARIATION(t.rhythm) == KRYPTON_VARIATION_B,
+          "sanitize lost the no-rhythm state");
 }
 
 /* ---- golden render against a host libkrypton build ------------------- */
@@ -518,8 +524,11 @@ static void test_levels(void)
 static void test_group_masks(void)
 {
     kr1_snapshot_t s;
+    uint16_t chord = (uint16_t)((1u << 5) | (1u << 6) | (1u << 7));
+    uint32_t k;
 
     module_init();
+    /* Press a chord, then release every key: all three stay selected. */
     ui_key_down(GROUP_KEY[5]);
     ui_key_down(GROUP_KEY[6]);
     ui_key_down(GROUP_KEY[7]);
@@ -527,16 +536,76 @@ static void test_group_masks(void)
     take_snapshot(&s);
     CHECK(s.group == 7u, "three held keys resolved to group %u",
           (unsigned)s.group);
+    CHECK(s.group_buttons == chord, "three held keys passed %04x",
+          (unsigned)s.group_buttons);
 
+    ui_key_up(GROUP_KEY[5]);
+    ui_key_up(GROUP_KEY[6]);
     ui_key_up(GROUP_KEY[7]);
     drain_block();
     take_snapshot(&s);
-    CHECK(s.group == 6u, "after releasing 7, group %u", (unsigned)s.group);
+    CHECK(s.group == 7u, "short releases changed group to %u",
+          (unsigned)s.group);
+    CHECK(s.group_buttons == chord, "short releases left mask %04x",
+          (unsigned)s.group_buttons);
 
+    /* A long press releases just that latched key. */
+    now_ms += 600u;
+    ui_key_down(GROUP_KEY[7]);
+    now_ms += 600u;
+    ui_key_up(GROUP_KEY[7]);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.group == 6u, "long release gave group %u", (unsigned)s.group);
+    CHECK(s.group_buttons == (uint16_t)((1u << 5) | (1u << 6)),
+          "long release left mask %04x", (unsigned)s.group_buttons);
+
+    /* The rest can be released one key at a time, down to no button. */
+    now_ms += 600u;
+    ui_key_down(GROUP_KEY[6]);
+    now_ms += 600u;
     ui_key_up(GROUP_KEY[6]);
     drain_block();
     take_snapshot(&s);
-    CHECK(s.group == 5u, "after releasing 6, group %u", (unsigned)s.group);
+    CHECK(s.group == 5u, "second long release gave group %u",
+          (unsigned)s.group);
+
+    now_ms += 600u;
+    ui_key_down(GROUP_KEY[5]);
+    now_ms += 600u;
+    ui_key_up(GROUP_KEY[5]);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.group_buttons == 0u, "all buttons released left mask %04x",
+          (unsigned)s.group_buttons);
+
+    /* The empty selection reads (none) and leaves every rhythm key dark. */
+    capture_reset();
+    hb_module.draw(1u);
+    CHECK(text_has("(none)"), "empty selection did not show (none)");
+    for (k = 0u; k < 16u; k++)
+        CHECK(led_state[HB_LED_KEY(GROUP_KEY[k])] == 0u,
+              "group %u LED lit with no selection", (unsigned)k);
+
+    /* 5 and 7 pressed as a chord stay selected; pressing 5 alone again then
+     * replaces the selection with just group 5. */
+    ui_key_down(GROUP_KEY[5]);
+    ui_key_down(GROUP_KEY[7]);
+    ui_key_up(GROUP_KEY[5]);
+    ui_key_up(GROUP_KEY[7]);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.group == 7u, "5/7 chord gave group %u", (unsigned)s.group);
+    CHECK(s.group_buttons == (uint16_t)((1u << 5) | (1u << 7)),
+          "5/7 chord left mask %04x", (unsigned)s.group_buttons);
+
+    ui_key_down(GROUP_KEY[5]);
+    ui_key_up(GROUP_KEY[5]);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.group == 5u, "lone 5 press gave group %u", (unsigned)s.group);
+    CHECK(s.group_buttons == (uint16_t)(1u << 5),
+          "lone 5 press left mask %04x", (unsigned)s.group_buttons);
     hb_module.release();
 }
 
@@ -576,6 +645,14 @@ static void test_abc(void)
     drain_block();
     take_snapshot(&s);
     CHECK(s.variation == KRYPTON_VARIATION_C, "A/C chord gave %u",
+          (unsigned)s.variation);
+
+    /* A lone short press on a latched bank replaces the chord with it. */
+    ui_key_down(ABC_KEY[0]);
+    ui_key_up(ABC_KEY[0]);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.variation == KRYPTON_VARIATION_A, "lone A press gave %u",
           (unsigned)s.variation);
 
     module_init();                             /* a long C leaves A under it */

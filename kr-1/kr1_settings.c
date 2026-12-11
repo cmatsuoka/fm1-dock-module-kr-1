@@ -62,17 +62,21 @@ void kr1_settings_defaults(kr1_settings_t *s)
 void kr1_settings_sanitize(kr1_settings_t *s)
 {
     uint32_t g, group, variation;
+    uint32_t known = (uint32_t)KR1_RHYTHM_NONE_FLAG |
+                     (0x0Fu << 4) | 0x07u;
 
     s->magic = KR1_SETTINGS_MAGIC;
     s->version = KR1_SETTINGS_VERSION;
 
-    group = ((uint32_t)s->rhythm >> 4) & 0x0Fu;
-    variation = (uint32_t)s->rhythm & 0x0Fu;
-    if (group >= KRYPTON_RHYTHM_GROUP_COUNT ||
+    group = KR1_RHYTHM_GROUP(s->rhythm);
+    variation = KR1_RHYTHM_VARIATION(s->rhythm);
+    if (((uint32_t)s->rhythm & ~known) != 0u ||
         (variation != KRYPTON_VARIATION_NONE &&
          variation != KRYPTON_VARIATION_A &&
          variation != KRYPTON_VARIATION_B &&
-         variation != KRYPTON_VARIATION_C))
+         variation != KRYPTON_VARIATION_C) ||
+        (!KR1_RHYTHM_IS_NONE(s->rhythm) &&
+         group >= KRYPTON_RHYTHM_GROUP_COUNT))
         s->rhythm = (uint16_t)KR1_DEFAULT_RHYTHM;
 
     if (s->tempo_bpm < 38u)
