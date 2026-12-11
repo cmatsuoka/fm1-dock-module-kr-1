@@ -119,7 +119,17 @@ static void host_cv_text(int32_t x, int32_t y, uint32_t big, const char *s,
 
 static void host_cv_blit(int32_t x, int32_t y) { (void)x; (void)y; }
 
-static void host_led(uint32_t id, uint32_t on) { (void)id; (void)on; }
+/* The host drops LED writes while its module picker is open. Record what
+ * actually reached the panel so a full redraw can be checked to re-assert
+ * the state instead of trusting the module's cache. */
+#define LED_STATE_N 64u
+static uint8_t led_state[LED_STATE_N];
+
+static void host_led(uint32_t id, uint32_t on)
+{
+    if (id < LED_STATE_N)
+        led_state[id] = (uint8_t)(on == 1u);
+}
 
 static uint32_t host_rand(void)
 {
@@ -581,6 +591,38 @@ static void test_abc(void)
     hb_module.release();
 }
 
+static void test_led_resync(void)
+{
+    kr1_snapshot_t s;
+
+    module_init();
+    /* Clear what init wrote, as the host does to LED writes while its module
+     * picker is open. A full redraw must re-assert the settings' LEDs even
+     * though the module's cache says they are already right. */
+    memset(led_state, 0, sizeof led_state);
+    hb_module.draw(1);
+    CHECK(led_state[HB_LED_KEY(ABC_KEY[0])] == 1u,
+          "full redraw did not light A");
+    CHECK(led_state[HB_LED_KEY(ABC_KEY[1])] == 0u, "B lit on a full redraw");
+    CHECK(led_state[HB_LED_KEY(ABC_KEY[2])] == 0u, "C lit on a full redraw");
+    CHECK(led_state[HB_LED_KEY(8u)] == 1u, "swing ONLY not lit");
+    CHECK(led_state[HB_LED_KEY(10u)] == 0u, "swing ALL lit");
+
+    take_snapshot(&s);
+    CHECK(led_state[HB_LED_KEY(GROUP_KEY[s.group])] == 1u,
+          "selected group key LED not lit");
+
+    /* The same after a rhythm change to a different bank. */
+    goto_rhythm(3u, KRYPTON_VARIATION_B);
+    memset(led_state, 0, sizeof led_state);
+    hb_module.draw(1);
+    CHECK(led_state[HB_LED_KEY(ABC_KEY[0])] == 0u, "A still lit for B");
+    CHECK(led_state[HB_LED_KEY(ABC_KEY[1])] == 1u,
+          "full redraw did not light B");
+    CHECK(led_state[HB_LED_KEY(ABC_KEY[2])] == 0u, "C lit for B");
+    hb_module.release();
+}
+
 static void test_presets_wrap(void)
 {
     kr1_snapshot_t s;
@@ -770,6 +812,7 @@ int main(void)
     test_levels();
     test_group_masks();
     test_abc();
+    test_led_resync();
     test_presets_wrap();
     test_focus_view();
     test_persistence();

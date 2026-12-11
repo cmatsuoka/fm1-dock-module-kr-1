@@ -231,7 +231,7 @@ static uint32_t preset_index_from_rhythm(void)
     return cur_group() * 3u + variation_index(cur_variation());
 }
 
-static void update_key_leds(uint32_t running)
+static void update_key_leds(uint32_t running, uint32_t force)
 {
     uint16_t mask = running ? key_mask : 0u;
     uint32_t g;
@@ -240,7 +240,7 @@ static void update_key_leds(uint32_t running)
      * and while stopped, the selected rhythm's key stays lit. */
     if (mask == 0u)
         mask = (uint16_t)(1u << cur_group());
-    if (mask == led_mask)
+    if (!force && mask == led_mask)
         return;
     for (g = 0u; g < 16u; g++)
         H->led(HB_LED_KEY(GROUP_TO_KEY[g]),
@@ -249,20 +249,22 @@ static void update_key_leds(uint32_t running)
 }
 
 /* A/B/C and swing show their state on the black keys' LEDs, on or off the
- * transport: they are settings, not performance lamps. */
-static void update_control_leds(void)
+ * transport: they are settings, not performance lamps. The host drops LED
+ * writes while its module picker is open, so a full redraw forces them out
+ * again rather than trusting the cache. */
+static void update_control_leds(uint32_t force)
 {
     uint32_t var = cur_variation();
     uint32_t mode = set.swing_mode == KRYPTON_SWING_ALL_RHYTHMS ? 1u : 0u;
     uint32_t i;
 
-    if (var != led_variation) {
+    if (force || var != led_variation) {
         for (i = 0u; i < 3u; i++)
             H->led(HB_LED_KEY(ABC_KEY[i]),
                    var == ABC_VARIATION[i] ? 1u : 0u);
         led_variation = var;
     }
-    if (mode != led_swing_mode) {
+    if (force || mode != led_swing_mode) {
         H->led(HB_LED_KEY(SWING_KEY_ONLY), mode == 0u ? 1u : 0u);
         H->led(HB_LED_KEY(SWING_KEY_ALL), mode == 1u ? 1u : 0u);
         led_swing_mode = mode;
@@ -575,8 +577,8 @@ static int init(const hb_host_t *h)
             H->led(HB_LED_KEY(GROUP_TO_KEY[g]), 0u);
     }
     H->led(HB_BTN_PLAY, 0u);
-    update_key_leds(0u);
-    update_control_leds();
+    update_key_leds(0u, 0u);
+    update_control_leds(0u);
     kr1_display_reset(H);
 
     H->log_u32("kr1: arena used ", (uint32_t)kr1_arena_used());
@@ -966,9 +968,9 @@ static void draw(uint32_t full)
         now - save_notice_t0 > KR1_SAVE_NOTICE_MS)
         save_notice_on = 0u;
 
-    update_key_leds(snapshot.running ? 1u : 0u);
-    update_control_leds();
-    if (run_want != led_play) {
+    update_key_leds(snapshot.running ? 1u : 0u, full);
+    update_control_leds(full);
+    if (full || run_want != led_play) {
         H->led(HB_BTN_PLAY, run_want ? 1u : 0u);
         led_play = run_want;
     }
