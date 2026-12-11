@@ -21,8 +21,10 @@ screen and receives keys and buttons.
 - Panel: 240 x 240, RGB565.
 - Fonts: the host API provides 16 px and 32 px bitmap fonts. The official
   KR-1 design uses the host 16 px font for mid-size text and custom 1 bpp
-  glyphs for the small labels and 20 px bold display values. All are ASCII
-  32..126; avoid symbols such as a middle dot, which would render as `?`.
+  glyphs for the small labels and 20 px bold display values. Both fonts cover
+  uppercase ASCII 32..90 (names are uppercase, so lowercase and unused
+  symbols are not stored); avoid symbols such as a middle dot, which would
+  render as `?`.
 - Canvas: at most 240 x 96 pixels. Use it for static art and text strips,
   then blit the result.
 - `blit()` reads from RAM and sends bytes as the panel takes them (RGB565,
@@ -65,12 +67,14 @@ rhythm names and the active variation use the lighter print-row colours.
   captions): the host's 16 px module font.
 - **Small labels** (knob tick labels, `START/STOP`, `INTRO`/`FILL IN`,
   `SWING`, `ONLY`/`ALL`): a custom 1 bpp bitmap font, rasterized from
-  Determination at its native 12 px size and cropped to a 13 px cell.
+  Determination at its native 12 px size and cropped to a 13 px cell. Covers
+  uppercase ASCII 32..90.
 - **Display text** (rhythm name, knob values): a custom 20 px bold 1 bpp
-  bitmap font from DejaVu Sans Mono.
+  bitmap font from DejaVu Sans Mono, covering uppercase ASCII 32..90 only
+  (names are uppercase, so lowercase and unused symbols are not stored).
 - The host 16 px font has one weight. Bold mid-size text (`RUN`/`STOP`, BPM,
   A/B/C letters, headers and captions) is drawn twice with a 1 px offset.
-- The two custom variants cost about **7.4 KiB** of flash
+- The two custom variants cost about **4.6 KiB** of flash
   (small and 20 px bold); the host font adds no glyph data.
   Drawing them into the host canvas adds no module RAM.
 - The glyph data is generated into `kr-1/kr1_font.h` by
