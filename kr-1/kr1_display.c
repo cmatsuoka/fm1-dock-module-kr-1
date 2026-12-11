@@ -699,15 +699,18 @@ static void draw_detail_art(uint32_t group, uint32_t vi)
         char letter[2];
         letter[0] = (char)('A' + i);
         letter[1] = 0;
-        if (on) {
+        if (on)
             H->fill(40, yy - 2, 148, 20, C_HILITE);
+        text_strip_bold(44, yy, 14, 0, letter, col, bg, 0);
+        text_strip(60, yy, 128, 0, GROUP_NAME[group][i], col, bg, 0);
+        if (on) {
+            /* Draw the frame over the text strips: the name's opaque
+             * background reaches the right edge and would erase it. */
             H->fill(40, yy - 2, 148, 1, C_PRINT);
             H->fill(40, yy + 17, 148, 1, C_PRINT);
             H->fill(40, yy - 2, 1, 20, C_PRINT);
             H->fill(187, yy - 2, 1, 20, C_PRINT);
         }
-        text_strip_bold(44, yy, 14, 0, letter, col, bg, 0);
-        text_strip(60, yy, 128, 0, GROUP_NAME[group][i], col, bg, 0);
     }
 }
 
