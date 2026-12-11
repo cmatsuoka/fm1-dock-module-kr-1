@@ -27,6 +27,7 @@
 #define C_INTRO_BG   HB_RGB(42, 43, 37)
 #define C_ORANGE     HB_RGB(227, 106, 0)
 #define C_HILITE     HB_RGB(58, 59, 51)
+#define C_BLACK      HB_RGB(0, 0, 0)
 
 #define KEY_SIZE 20
 #define KEY_GAP  4
@@ -1154,8 +1155,8 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
 static void draw_menu_row(int32_t y, uint32_t sel, const char *label,
                           const char *value, uint32_t dim)
 {
+    H->fill(0, y - 4, 240, 28, C_BLACK);
     if (sel) {
-        H->fill(20, y - 3, 200, 24, C_HILITE);
         H->fill(20, y - 3, 200, 1, C_PRINT);
         H->fill(20, y + 20, 200, 1, C_PRINT);
         H->fill(20, y - 3, 1, 24, C_PRINT);
@@ -1170,23 +1171,45 @@ static void draw_menu(const kr1_settings_t *s, uint32_t sel, uint32_t full)
     char t[4];
     uint32_t ext = s->midi_on && s->midi_sync;
     uint32_t dim = s->midi_on ? 0u : 1u;
+    uint32_t fresh = full || !have_drawn || c_view != 4u;
 
-    if (!full && have_drawn && c_view == 4u && sel == c_menu_sel &&
-        s->midi_on == c_midi_on && s->midi_sync == c_midi_sync &&
-        s->midi_ch == c_midi_ch)
-        return;
+    if (fresh) {
+        H->fill(0, 0, 240, 240, C_BLACK);
+        H->text(0, 10, 240, 1, "GLOBAL", C_PRINT, 1);
 
-    H->fill(0, 0, 240, 240, C_PANEL);
-    H->fill(0, 0, 240, 40, C_PANEL_DARK);
-    H->text(0, 10, 240, 1, "GLOBAL", C_PRINT, 1);
+        draw_menu_row(64, sel == 0u, "MIDI", s->midi_on ? "ON" : "OFF", 0u);
+        draw_menu_row(100, sel == 1u, "SYNC", ext ? "EXT" : "OFF", dim);
+        s_uint(t, s->midi_ch);
+        draw_menu_row(136, sel == 2u, "CHANNEL", t, dim);
 
-    draw_menu_row(64, sel == 0u, "MIDI", s->midi_on ? "ON" : "OFF", 0u);
-    draw_menu_row(100, sel == 1u, "SYNC", ext ? "EXT" : "OFF", dim);
-    s_uint(t, s->midi_ch);
-    draw_menu_row(136, sel == 2u, "CHANNEL", t, dim);
+        H->text(0, 192, 240, 0, "SELECT: MOVE", C_DIM, 1);
+        H->text(0, 212, 240, 0, "ALGORITHM: EDIT", C_DIM, 1);
+    } else {
+        uint32_t row[3] = { 0u, 0u, 0u };
 
-    H->text(0, 192, 240, 0, "SELECT: MOVE", C_DIM, 1);
-    H->text(0, 212, 240, 0, "ALGORITHM: EDIT", C_DIM, 1);
+        if (s->midi_on != c_midi_on) {
+            row[0] = row[1] = row[2] = 1u;
+        } else {
+            if (sel != c_menu_sel) {
+                row[c_menu_sel] = 1u;
+                row[sel] = 1u;
+            }
+            if (s->midi_sync != c_midi_sync)
+                row[1] = 1u;
+            if (s->midi_ch != c_midi_ch)
+                row[2] = 1u;
+        }
+
+        if (row[0])
+            draw_menu_row(64, sel == 0u, "MIDI", s->midi_on ? "ON" : "OFF",
+                          0u);
+        if (row[1])
+            draw_menu_row(100, sel == 1u, "SYNC", ext ? "EXT" : "OFF", dim);
+        if (row[2]) {
+            s_uint(t, s->midi_ch);
+            draw_menu_row(136, sel == 2u, "CHANNEL", t, dim);
+        }
+    }
 
     have_drawn = 1u;
     c_view = 4u;
