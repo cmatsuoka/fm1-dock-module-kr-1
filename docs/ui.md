@@ -369,19 +369,26 @@ highlighted value. No other control acts while the menu is open.
 
 | Row | Values | Meaning |
 |---|---|---|
-| `MIDI` | `OFF` / `ON` | Receive MIDI notes (and, with SYNC, clock and transport). Default `OFF` |
+| `MIDI` | `OFF` / `ON` | Enable MIDI input (with `SYNC`, external clock and transport). Default `OFF` |
 | `SYNC` | `OFF` / `EXT` | Follow the external 24-PPQN MIDI clock. Only used when MIDI is on |
-| `CHANNEL` | 1..16 | Note channel, default `10` (the General MIDI percussion channel) |
+| `CHANNEL` | 1..16 | Note channel, default `10` (the General MIDI percussion channel). Only shown when built with `KR1_MIDI_IN` |
 
-The `SYNC` and `CHANNEL` values are dimmed while `MIDI` is `OFF`.
+The `SYNC` and (when present) `CHANNEL` values are dimmed while `MIDI` is
+`OFF`.
 
-MIDI notes are mapped with the General MIDI percussion map folded onto the
-twelve KR-1 voices (the same map kr79 uses: GM1 notes 35..81 plus the GM2
-extensions 27..34 and 82..87). Only a note-on on the selected channel with a
-non-zero velocity triggers a voice; note-off and other controllers are
-ignored. The host's `OPTIONS > MIDI CH` filter still applies first: leave it
-on `ALL` to let the module's `CHANNEL` choose the original channel (when the
-host filters, it rewrites the message to channel 1).
+Triggering instruments from MIDI notes is disabled in the default build: a
+note can call into libkrypton at an arbitrary point in the block, and the CPU
+headroom is too small to promise it stays inside the budget. Define
+`KR1_MIDI_IN` at build time to enable it; this also adds the `CHANNEL` row.
+The `MIDI` and `SYNC` rows (clock and transport) are always available.
+
+When `KR1_MIDI_IN` is defined, notes are mapped with the General MIDI
+percussion map folded onto the twelve KR-1 voices (the same map kr79 uses:
+GM1 notes 35..81 plus the GM2 extensions 27..34 and 82..87). Only a note-on on
+the selected channel with a non-zero velocity triggers a voice; note-off and
+other controllers are ignored. The host's `OPTIONS > MIDI CH` filter still
+applies first: leave it on `ALL` to let the module's `CHANNEL` choose the
+original channel (when the host filters, it rewrites the message to channel 1).
 
 With `SYNC = EXT` the module follows the DAW clock: `F8` advances the
 sequencer, `FA`/`FB` start it and `FC` stops it. The tempo follows the clock,
@@ -395,7 +402,7 @@ the tempo to the stored value and the internal clock.
 
 The settings record holds the rhythm and variation, tempo, swing amount and
 mode, master volume, the twelve group volume/pan values, the FX mode and the
-MIDI settings (`MIDI`, `SYNC`, `CHANNEL`).
+MIDI settings (`MIDI`, `SYNC`, and `CHANNEL` when built with `KR1_MIDI_IN`).
 
 - `SAVE` writes the whole record and shows a `SAVED` note for about 1.5 s.
   The rhythm, tempo and swing amount/mode are written only on this explicit

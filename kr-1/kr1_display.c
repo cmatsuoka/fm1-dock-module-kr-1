@@ -1168,7 +1168,9 @@ static void draw_menu_row(int32_t y, uint32_t sel, const char *label,
 
 static void draw_menu(const kr1_settings_t *s, uint32_t sel, uint32_t full)
 {
+#ifdef KR1_MIDI_IN
     char t[4];
+#endif
     uint32_t ext = s->midi_on && s->midi_sync;
     uint32_t dim = s->midi_on ? 0u : 1u;
     uint32_t fresh = full || !have_drawn || c_view != 4u;
@@ -1179,8 +1181,10 @@ static void draw_menu(const kr1_settings_t *s, uint32_t sel, uint32_t full)
 
         draw_menu_row(64, sel == 0u, "MIDI", s->midi_on ? "ON" : "OFF", 0u);
         draw_menu_row(100, sel == 1u, "SYNC", ext ? "EXT" : "OFF", dim);
+#ifdef KR1_MIDI_IN
         s_uint(t, s->midi_ch);
         draw_menu_row(136, sel == 2u, "CHANNEL", t, dim);
+#endif
 
         H->text(0, 192, 240, 0, "SELECT: MOVE", C_DIM, 1);
         H->text(0, 212, 240, 0, "ALGORITHM: EDIT", C_DIM, 1);
@@ -1188,7 +1192,10 @@ static void draw_menu(const kr1_settings_t *s, uint32_t sel, uint32_t full)
         uint32_t row[3] = { 0u, 0u, 0u };
 
         if (s->midi_on != c_midi_on) {
-            row[0] = row[1] = row[2] = 1u;
+            row[0] = row[1] = 1u;
+#ifdef KR1_MIDI_IN
+            row[2] = 1u;
+#endif
         } else {
             if (sel != c_menu_sel) {
                 row[c_menu_sel] = 1u;
@@ -1196,8 +1203,10 @@ static void draw_menu(const kr1_settings_t *s, uint32_t sel, uint32_t full)
             }
             if (s->midi_sync != c_midi_sync)
                 row[1] = 1u;
+#ifdef KR1_MIDI_IN
             if (s->midi_ch != c_midi_ch)
                 row[2] = 1u;
+#endif
         }
 
         if (row[0])
@@ -1205,10 +1214,12 @@ static void draw_menu(const kr1_settings_t *s, uint32_t sel, uint32_t full)
                           0u);
         if (row[1])
             draw_menu_row(100, sel == 1u, "SYNC", ext ? "EXT" : "OFF", dim);
+#ifdef KR1_MIDI_IN
         if (row[2]) {
             s_uint(t, s->midi_ch);
             draw_menu_row(136, sel == 2u, "CHANNEL", t, dim);
         }
+#endif
     }
 
     have_drawn = 1u;

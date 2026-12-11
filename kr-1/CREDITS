@@ -3,7 +3,7 @@ KR-1 module credits
 libkrypton
   The Korg KR-55 sound and rhythm engine, MIT.
   Fetched at build time from github.com/cmatsuoka/libkrypton at commit
-  41b3efc55e9ef8ffe856f053b895e2ad1a614ff9 (see scripts/vendor-krypton.sh).
+  7ae8a81e281948b1e83ab73d73c8ee932dc5d52f (see scripts/vendor-krypton.sh).
 
 KR logo
   From the sibling kr79 web UI (MIT), public/assets/kr.svg.

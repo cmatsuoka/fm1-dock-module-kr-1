@@ -54,9 +54,15 @@ static uint32_t snapshot_seen;
 static volatile uint8_t midi_on, midi_sync, midi_ch;
 static volatile uint8_t midi_transport;         /* 1 start, 2 stop, 0 none */
 static volatile uint32_t midi_clocks;           /* F8 ticks waiting for render() */
+/* KR1_MIDI_IN: triggering instruments from incoming MIDI notes is disabled by
+ * default. A note can call into libkrypton at an arbitrary point in the block,
+ * and the CPU headroom is too small to promise it stays inside the budget.
+ * The MIDI on/off and clock-sync options are always available. */
+#ifdef KR1_MIDI_IN
 #define KR1_MIDI_Q 32u
 static volatile uint8_t midi_q[KR1_MIDI_Q];
 static volatile uint32_t midi_q_head, midi_q_tail;
+#endif
 
 /* The GLO button opens a small global menu; it is a session view. */
 static uint32_t menu_active;
@@ -85,7 +91,8 @@ static const uint32_t ABC_VARIATION[3] = {
 /* General MIDI percussion, folded onto libkrypton's twelve voices the same
  * way kr79 does (the GM1 kit 35..81 plus the GM2 extensions around it). The
  * library has no note map; this is the module's. Notes outside 27..87 do
- * nothing. */
+ * nothing. Gated with the note trigger itself (see KR1_MIDI_IN above). */
+#ifdef KR1_MIDI_IN
 static const int8_t GM_DRUM[61] = {
     10,  1, 10, 10,  9,  9,  9, 11,  0,  0,  9,  1,  1,  1,  7,  3,
      7,  3,  8,  4,  8,  8,  2,  8,  2,  2, 11,  9,  2, 11,  2, 10,
@@ -99,6 +106,7 @@ static int32_t instr_for_note(uint32_t note)
         return -1;
     return GM_DRUM[note - 27u];
 }
+#endif
 
 #define KR1_ABC_HOLD_MS 500u
 #define KR1_DETAIL_TAP_MS 500u
@@ -404,7 +412,9 @@ static void render(int32_t *out, uint32_t n)
     if (!ctx) {
         midi_transport = 0u;
         midi_clocks = 0u;
+#ifdef KR1_MIDI_IN
         midi_q_tail = midi_q_head;
+#endif
         return;
     }
     if (midi_transport == 1u) {                 /* the followed clock's transport */
@@ -423,6 +433,7 @@ static void render(int32_t *out, uint32_t n)
     } else {
         midi_clocks = 0u;                       /* a clock sent while stopped is not queued */
     }
+#ifdef KR1_MIDI_IN
     while (midi_q_tail != midi_q_head) {        /* notes queued by the main loop */
         uint32_t t = midi_q_tail;
         uint8_t ins = midi_q[t % KR1_MIDI_Q];
@@ -430,6 +441,7 @@ static void render(int32_t *out, uint32_t n)
         midi_q_tail = t + 1u;
         krypton_trigger(ctx, (krypton_instr)ins, 127u);
     }
+#endif
     while (n > 0u) {
         uint32_t frames = n > KR1_BLOCK ? KR1_BLOCK : n;
         uint32_t i;
@@ -444,10 +456,13 @@ static void render(int32_t *out, uint32_t n)
 }
 
 /* MIDI in. The host gives clock and transport here from the audio interrupt
- * (HB_F_MIDI_RT) and notes/controllers from the main loop. */
+ * (HB_F_MIDI_RT) and notes/controllers from the main loop. Note triggering is
+ * gated by KR1_MIDI_IN: see the comment on the queue above. */
 static void midi(uint32_t st, uint32_t d1, uint32_t d2)
 {
+#ifdef KR1_MIDI_IN
     int32_t ins;
+#endif
 
     if (!midi_on)
         return;
@@ -464,6 +479,7 @@ static void midi(uint32_t st, uint32_t d1, uint32_t d2)
         }
         return;
     }
+#ifdef KR1_MIDI_IN
     if ((st & 0xF0u) != 0x90u || d2 == 0u)      /* velocity 0 is a note off */
         return;
     if ((st & 0x0Fu) != (uint32_t)(midi_ch - 1u))
@@ -479,6 +495,10 @@ static void midi(uint32_t st, uint32_t d1, uint32_t d2)
             midi_q_head = h + 1u;
         }
     }
+#else
+    (void)d1;
+    (void)d2;
+#endif
 }
 
 static void save_explicit(void)
@@ -553,7 +573,9 @@ static int init(const hb_host_t *h)
     midi_ch = set.midi_ch ? set.midi_ch : 10u;
     midi_transport = 0u;
     midi_clocks = 0u;
+#ifdef KR1_MIDI_IN
     midi_q_head = midi_q_tail = 0u;
+#endif
     menu_active = 0u;
     menu_sel = 0u;
 
@@ -799,14 +821,19 @@ static void ui(uint32_t ev, int32_t arg)
         } else if (kind == HB_EV_ENC) {
             if (id == HB_ENC_SELECT) {
                 int32_t s = (int32_t)menu_sel;
+#ifdef KR1_MIDI_IN
+                const int32_t last = 2;
+#else
+                const int32_t last = 1;
+#endif
                 if (arg > 0)
                     s++;
                 else if (arg < 0)
                     s--;
                 if (s < 0)
                     s = 0;
-                else if (s > 2)
-                    s = 2;
+                else if (s > last)
+                    s = last;
                 if ((uint32_t)s != menu_sel)
                     menu_sel = (uint32_t)s;
             } else if (id == HB_ENC_ALGORITHM && arg != 0) {
@@ -814,6 +841,7 @@ static void ui(uint32_t ev, int32_t arg)
                     set.midi_on = set.midi_on ? 0u : 1u;
                 } else if (menu_sel == 1u) {
                     set.midi_sync = set.midi_sync ? 0u : 1u;
+#ifdef KR1_MIDI_IN
                 } else {
                     int32_t c = (int32_t)set.midi_ch + (arg > 0 ? 1 : -1);
                     if (c < 1)
@@ -822,6 +850,9 @@ static void ui(uint32_t ev, int32_t arg)
                         c = 16;
                     set.midi_ch = (uint8_t)c;
                 }
+#else
+                }
+#endif
                 post_midi_config();
             }
         }
