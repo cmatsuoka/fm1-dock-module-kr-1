@@ -229,8 +229,11 @@ STOP   120 BPM   SWING 67%   ONLY
 - Key-down adds the group to the asserted mask. A short release latches it, so
   keys pressed together stay selected together. A lone short press replaces
   the selection with just that key, even when it was already selected.
-- A long press on a latched rhythm key releases just that key. This lets the
-  user clear the selection key by key, down to no button held. The empty mask
+- A long press (hold past 1500 ms) on a latched rhythm key releases just that
+  key as soon as the threshold is reached, while the key is still held. This
+  lets the user clear the selection key by key, down to no button held. A long
+  press during a chord does not unselect, so holding several keys at once never
+  clears the selection. The empty mask
   is passed to libkrypton and the rhythm name reads `(none)`.
 - The library resolves the mask: highest set bit wins, with the
   WALTZ/BALLAD/5/4 meter rules and the Swing-with-a-right-neighbour rule.
@@ -238,9 +241,10 @@ STOP   120 BPM   SWING 67%   ONLY
   lit and the rhythm name reads `(none)`. Update only when the selection
   changes; never poll the pattern view for this.
 - A/B/C are the right-hand black keys C#5 (`MONO`), D#5 (`POLY`) and F#5.
-  They latch the variation. A long press on a latched bank releases just that
-  bank; the others stay latched, or the variation falls to
-  `KRYPTON_VARIATION_NONE` (the group's intro/fill loop) when none remain.
+  They latch the variation. A long press (hold past 1500 ms) on a latched bank
+  releases just that bank while it is still held; the others stay latched, or
+  the variation falls to `KRYPTON_VARIATION_NONE` (the group's intro/fill loop)
+  when none remain. A long press during a chord does not unselect.
 - Multiple A/B/C masks may be passed as a union; show the resolved variation,
   not the raw mask. A short press latches the gesture's banks, so the result
   does not depend on the release order. A lone short press on a bank replaces

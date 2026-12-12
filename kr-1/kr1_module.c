@@ -108,25 +108,28 @@ static int32_t instr_for_note(uint32_t note)
 }
 #endif
 
-#define KR1_KEY_HOLD_MS 500u
+#define KR1_KEY_HOLD_MS 1500u
 #define KR1_DETAIL_TAP_MS 500u
 #define KR1_PRESETS_TIMEOUT_MS 1500u
 #define KR1_FOCUS_TIMEOUT_MS 1800u
 #define KR1_SAVE_NOTICE_MS 1500u
 
 /* key_mask is the physical keys held. group_latch is the selection asserted to
- * the library: a short press latches a rhythm key and a long press releases
- * it, so several keys can stay selected after the fingers are gone. The
- * *_prelatched masks remember which keys a long press may release, and a fresh
+ * the library: a short press latches a rhythm key and a long hold releases it
+ * while still held, so several keys can stay selected after the fingers are
+ * gone. The *_prelatched masks remember which keys a long press may release,
+ * the *_long_fired masks keep its release from acting twice, and a fresh
  * gesture that starts on an unlatched key replaces the selection. */
 static uint16_t key_mask;                       /* rhythm keys held, bit n = group n */
 static uint16_t group_latch;                    /* selected rhythm keys, bit n = group n */
 static uint16_t group_prelatched;
+static uint16_t group_long_fired;               /* a hold already released this key */
 static uint32_t group_down_ms[16];
 static uint32_t group_chord;                    /* the gesture pressed several keys */
 static uint32_t abc_down;                       /* A/B/C banks held, KRYPTON_VARIATION_* bits */
 static uint32_t abc_latch;                      /* selected A/B/C banks */
 static uint32_t abc_prelatched;
+static uint32_t abc_long_fired;                 /* a hold already released this bank */
 static uint32_t abc_chord;                      /* the gesture pressed several banks */
 static uint32_t abc_down_ms[3];
 
@@ -631,6 +634,7 @@ static int init(const hb_host_t *h)
     group_latch = KR1_RHYTHM_IS_NONE(set.rhythm)
                       ? 0u : (uint16_t)(1u << group);
     group_prelatched = 0u;
+    group_long_fired = 0u;
     group_chord = 0u;
     {
         uint32_t g;
@@ -640,6 +644,7 @@ static int init(const hb_host_t *h)
     abc_down = 0u;
     abc_latch = variation;
     abc_prelatched = 0u;
+    abc_long_fired = 0u;
     abc_chord = 0u;
     abc_down_ms[0] = abc_down_ms[1] = abc_down_ms[2] = 0u;
     detail_active = 0u;
@@ -758,9 +763,12 @@ static void abc_up(uint32_t i)
     held = H->ms() - abc_down_ms[i];
     /* A short release keeps every bank of the gesture, so the result does not
      * depend on release order. A lone short press replaces the selection with
-     * just this bank. A bank pressed during a chord can also be released when
-     * it is the one the chord currently resolves to. */
-    if (held >= KR1_KEY_HOLD_MS) {
+     * just this bank. A lone long press releases a latched bank while it is
+     * still held (poll_long_press); a long press during a chord does not
+     * unselect, so holding several keys at once never clears the selection. */
+    if (abc_long_fired & bit) {
+        abc_long_fired &= ~bit;
+    } else if (held >= KR1_KEY_HOLD_MS && !abc_chord) {
         if ((abc_prelatched & bit) ||
             (resolve_variation(abc_latch) == ABC_VARIATION[i]))
             abc_latch &= ~bit;
@@ -895,10 +903,13 @@ static void key_up(uint32_t id)
     key_mask &= (uint16_t)~bit;
     /* A short release keeps the key latched, so a chord stays selected after
      * the fingers are gone. A lone short press replaces the selection with
-     * just this key. A long press on a latched key releases just that key;
-     * the other latched keys stay selected. A key pressed during a chord can
-     * also be released when it is the one the chord currently resolves to. */
-    if (H->ms() - group_down_ms[g] >= KR1_KEY_HOLD_MS) {
+     * just this key. A lone long press on a latched key releases just that
+     * key while it is still held (poll_long_press); the other latched keys
+     * stay selected. A long press during a chord does not unselect, so
+     * holding several keys at once never clears the selection. */
+    if (group_long_fired & bit) {
+        group_long_fired &= (uint16_t)~bit;
+    } else if (H->ms() - group_down_ms[g] >= KR1_KEY_HOLD_MS && !group_chord) {
         if ((group_prelatched & bit) ||
             (highest_group(group_latch) == (uint32_t)g))
             group_latch &= (uint16_t)~bit;
@@ -915,6 +926,63 @@ static void key_up(uint32_t id)
         detail_group = highest_group(key_mask);
     detail_t0 = H->ms();
     mark_dirty();
+}
+
+/* Apply a long press as soon as the threshold passes, from the main loop, so
+ * the selection changes while the key is still held instead of on release.
+ * A gesture that pressed several keys together never unselects. */
+static void poll_long_press(uint32_t now)
+{
+    uint16_t groups_changed = 0u;
+    uint32_t abc_changed = 0u;
+    uint32_t i;
+
+    for (i = 0u; i < 16u; i++) {
+        uint16_t bit = (uint16_t)(1u << i);
+        if (!(key_mask & bit) || (group_long_fired & bit))
+            continue;
+        if (now - group_down_ms[i] < KR1_KEY_HOLD_MS || group_chord)
+            continue;
+        group_long_fired |= bit;
+        if ((group_prelatched & bit) ||
+            (highest_group(group_latch) == i)) {
+            group_latch &= (uint16_t)~bit;
+            groups_changed = 1u;
+        }
+    }
+    if (groups_changed) {
+        set_selection(group_latch ? highest_group(group_latch)
+                                  : KR1_GROUP_NONE,
+                      cur_variation());
+        if (group_latch == 0u)
+            detail_active = 0u;
+        post_select();
+        if (key_mask)
+            detail_group = highest_group(key_mask);
+        detail_t0 = now;
+        mark_dirty();
+    }
+
+    for (i = 0u; i < 3u; i++) {
+        uint32_t bit = 1u << i;
+        if (!(abc_down & bit) || (abc_long_fired & bit))
+            continue;
+        if (now - abc_down_ms[i] < KR1_KEY_HOLD_MS || abc_chord)
+            continue;
+        abc_long_fired |= bit;
+        if ((abc_prelatched & bit) ||
+            (resolve_variation(abc_latch) == ABC_VARIATION[i])) {
+            abc_latch &= ~bit;
+            abc_changed = 1u;
+        }
+    }
+    if (abc_changed) {
+        set_selection(group_latch ? highest_group(group_latch)
+                                  : KR1_GROUP_NONE,
+                      resolve_variation(abc_latch));
+        post_select_mask(abc_latch);
+        mark_dirty();
+    }
 }
 
 static void ui(uint32_t ev, int32_t arg)
@@ -1024,8 +1092,10 @@ static void ui(uint32_t ev, int32_t arg)
             var = 1u << ((uint32_t)idx % 3u);   /* A=1, B=2, C=4 */
             group_latch = (uint16_t)(1u << g);
             group_prelatched = 0u;
+            group_long_fired = 0u;
             abc_latch = var;
             abc_prelatched = 0u;
+            abc_long_fired = 0u;
             abc_chord = 0u;
             set_selection(g, var);
             kr1_request_post(KR1_REQ_RHYTHM, (int32_t)set.rhythm, 0);
@@ -1119,6 +1189,8 @@ static void draw(uint32_t full)
 
     if (kr1_snapshot_take(&s))
         snapshot = s;
+
+    poll_long_press(now);
 
     if (detail_active && key_mask == 0u &&
         now - detail_t0 > KR1_DETAIL_TAP_MS)

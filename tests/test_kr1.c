@@ -248,6 +248,12 @@ static void ui_key_up(uint32_t id)
     hb_module.ui(HB_EV_KEY_UP | id, 0);
 }
 
+/* One main-loop pass: draw() applies the long-press threshold while held. */
+static void ui_poll(void)
+{
+    hb_module.draw(0u);
+}
+
 static void take_snapshot(kr1_snapshot_t *s)
 {
     CHECK(kr1_snapshot_take(s), "snapshot seqlock kept changing");
@@ -549,30 +555,38 @@ static void test_group_masks(void)
     CHECK(s.group_buttons == chord, "short releases left mask %04x",
           (unsigned)s.group_buttons);
 
-    /* A long press releases just that latched key. */
-    now_ms += 600u;
+    /* A long press releases just that latched key as soon as the threshold
+     * passes, while it is still held. */
+    now_ms += 1600u;
     ui_key_down(GROUP_KEY[7]);
-    now_ms += 600u;
+    now_ms += 1600u;
+    ui_poll();
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.group == 6u, "long hold gave group %u", (unsigned)s.group);
+    CHECK(s.group_buttons == (uint16_t)((1u << 5) | (1u << 6)),
+          "long hold left mask %04x", (unsigned)s.group_buttons);
     ui_key_up(GROUP_KEY[7]);
     drain_block();
     take_snapshot(&s);
-    CHECK(s.group == 6u, "long release gave group %u", (unsigned)s.group);
     CHECK(s.group_buttons == (uint16_t)((1u << 5) | (1u << 6)),
-          "long release left mask %04x", (unsigned)s.group_buttons);
+          "long release changed mask to %04x", (unsigned)s.group_buttons);
 
     /* The rest can be released one key at a time, down to no button. */
-    now_ms += 600u;
+    now_ms += 1600u;
     ui_key_down(GROUP_KEY[6]);
-    now_ms += 600u;
+    now_ms += 1600u;
+    ui_poll();
     ui_key_up(GROUP_KEY[6]);
     drain_block();
     take_snapshot(&s);
-    CHECK(s.group == 5u, "second long release gave group %u",
+    CHECK(s.group == 5u, "second long hold gave group %u",
           (unsigned)s.group);
 
-    now_ms += 600u;
+    now_ms += 1600u;
     ui_key_down(GROUP_KEY[5]);
-    now_ms += 600u;
+    now_ms += 1600u;
+    ui_poll();
     ui_key_up(GROUP_KEY[5]);
     drain_block();
     take_snapshot(&s);
@@ -598,6 +612,18 @@ static void test_group_masks(void)
     CHECK(s.group == 7u, "5/7 chord gave group %u", (unsigned)s.group);
     CHECK(s.group_buttons == (uint16_t)((1u << 5) | (1u << 7)),
           "5/7 chord left mask %04x", (unsigned)s.group_buttons);
+
+    /* A long press while several keys are held together does not unselect. */
+    ui_key_down(GROUP_KEY[5]);
+    ui_key_down(GROUP_KEY[7]);
+    now_ms += 1600u;
+    ui_poll();
+    ui_key_up(GROUP_KEY[5]);
+    ui_key_up(GROUP_KEY[7]);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.group_buttons == (uint16_t)((1u << 5) | (1u << 7)),
+          "chord long release changed mask to %04x", (unsigned)s.group_buttons);
 
     ui_key_down(GROUP_KEY[5]);
     ui_key_up(GROUP_KEY[5]);
@@ -628,13 +654,14 @@ static void test_abc(void)
     CHECK(s.variation == KRYPTON_VARIATION_B, "B latch gave %u",
           (unsigned)s.variation);
 
-    now_ms += 600u;                            /* a long press releases B */
+    now_ms += 1600u;                    /* a long hold releases B while held */
     ui_key_down(ABC_KEY[1]);
-    now_ms += 600u;
+    now_ms += 1600u;
+    ui_poll();
     ui_key_up(ABC_KEY[1]);
     drain_block();
     take_snapshot(&s);
-    CHECK(s.variation == KRYPTON_VARIATION_NONE, "long B press gave %u",
+    CHECK(s.variation == KRYPTON_VARIATION_NONE, "long B hold gave %u",
           (unsigned)s.variation);
 
     module_init();                             /* a chord keeps the highest */
@@ -655,16 +682,17 @@ static void test_abc(void)
     CHECK(s.variation == KRYPTON_VARIATION_A, "lone A press gave %u",
           (unsigned)s.variation);
 
-    module_init();                             /* a long C leaves A under it */
+    module_init();                     /* a chord long press keeps every bank */
     ui_key_down(ABC_KEY[0]);
     ui_key_down(ABC_KEY[2]);
     ui_key_up(ABC_KEY[0]);
-    now_ms += 600u;
+    now_ms += 1600u;
+    ui_poll();
     ui_key_up(ABC_KEY[2]);
     drain_block();
     take_snapshot(&s);
-    CHECK(s.variation == KRYPTON_VARIATION_A, "long C with A held gave %u",
-          (unsigned)s.variation);
+    CHECK(s.variation == KRYPTON_VARIATION_C,
+          "long C during A/C chord gave %u", (unsigned)s.variation);
     hb_module.release();
 }
 
