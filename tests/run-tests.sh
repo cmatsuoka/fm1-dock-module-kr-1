@@ -25,7 +25,7 @@ fi
 
 mkdir -p "$OUT"
 "$CC" -std=gnu99 -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
-    -DKR1_TEST -DKRYPTON_RENDER_RING1_BUS -DKRYPTON_RENDER_LTI \
+    -DKR1_TEST -DKRYPTON_RENDER_RING1_BUS -DKRYPTON_RENDER_LTI -DKRYPTON_OPEN_HAT_PRIORITY \
     -I"$FM1_DOCK/firmware/dock" \
     -I"$ROOT/kr-1" \
     -I"$ROOT/vendor/krypton/include" \
