@@ -55,8 +55,8 @@ transport in the audio interrupt.
 
 - Labels are short and uppercase. The original panel is a rhythm machine, not
   a menu system.
-- BPM is critical information and stays bright; swing and mode text is
-  dimmer.
+- BPM is critical information and stays bright; the swing amount is dimmer,
+  and the swing mode is drawn in the A-button orange.
 - There is no persistent footer or hint line. The only hints are the two
   lines shown in the GLOBAL menu.
 
@@ -68,7 +68,7 @@ the original machine. Convert with the host's `HB_RGB(r, g, b)` helper.
 | Role | Hex | Use |
 |---|---|---|
 | Panel face | `#36372f` | screen background |
-| Panel dark | `#2c2d27` | overlays, mixer cells, menu header |
+| Panel dark | `#2c2d27` | overlays, mixer cells, PRESETS |
 | Highlight | `#3a3b33` | selected row or variation |
 | Printed text | `#e7dfc7` | names, main labels |
 | Dim print | `#b8b09a` | secondary labels, inactive text |
@@ -183,9 +183,8 @@ bottom.
   rather than `RUMBA B`. The variation is conveyed by the print-row colour
   and the A/B/C strip.
 - Use the variation's print-row colour: A orange, B cream, C green.
-- Use the 20 px bold display font. If the name does not fit one line, wrap
-  it to two lines using the host 16 px font. Never hide the name behind an
-  overlay.
+- Use the 20 px bold display font on a single centred line. Never hide the
+  name behind an overlay.
 
 ### Status line
 
@@ -195,7 +194,8 @@ STOP   120 BPM   SWING 67%   ONLY
 
 - Running/stopped is shown by `RUN`/`STOP`; `RUN` uses the pilot red and
   `STOP` the dim print colour.
-- Tempo is emphasised; the swing and mode text is supporting information.
+- Tempo is emphasised; the swing amount is supporting information, and the
+  swing mode (`ONLY`/`ALL`) is drawn in the A-button orange.
 - With external MIDI sync the tempo reads `EXT` and the swing reads
   `SWING 2:1`.
 - The swing figure is the first note's share of the eighth-note pair: 50% is
@@ -271,8 +271,9 @@ STOP   120 BPM   SWING 67%   ONLY
   it.
 - Draw the printed bracket art that groups the three names, with a connector
   to the key. Leave a readable gap between the key and the bracket.
-- The current variation's row is outlined in the highlight colour. The three
-  names and their A/B/C labels use the row colours.
+- The current variation's row is filled with the highlight colour and
+  outlined in the printed-text colour. The three names and their A/B/C labels
+  use the row colours.
 - Repeat the small vertical A/B/C strip on the detail screen, in the same
   size, colours and position as the main screen.
 - Leave a clear gap between the persistent status line and the detail
@@ -343,7 +344,7 @@ detent, or immediately on a key or button press.
 - Large knobs: a bold host 16 px caption (`TEMPO`, `SWING`, `MASTER`) above
   a 20 px bold display value (`120 BPM`, `67%`, `1.00`). The master value runs
   from 0.00 to 2.00 across the knob travel.
-- Group knobs: the 20 px bold value (`72%`, `C`, `L30`/`R30`) above the bold
+- Group knobs: the 20 px bold value (`72`, `CENTER`, `L30`/`R30`) above the bold
   header `INSTRUMENTS VOLUME` or `INSTRUMENTS PAN`, with a dim host 16 px
   line naming the group, for example `HI-HAT - VOLUME` or
   `TOM / CONGA - PAN`.
