@@ -50,6 +50,8 @@
  * its contents avoids a distracting repaint over the slow panel bus. */
 #define TOP_H 70
 
+static const uint16_t ABC_BTN[3] = { C_A, C_B, C_C };
+
 static const hb_host_t *H;
 
 static uint32_t have_drawn;
@@ -485,38 +487,62 @@ static void draw_save_notice(void)
     H->text(x, y + 1, w, 0, "SAVED", C_ROW_C, 1);
 }
 
+static void draw_key_outline(int32_t x, int32_t y, uint16_t outline)
+{
+    H->fill(x - 1, y - 1, KEY_SIZE + 2, 2, outline);
+    H->fill(x - 1, y + KEY_SIZE - 1, KEY_SIZE + 2, 2, outline);
+    H->fill(x - 1, y, 2, KEY_SIZE, outline);
+    H->fill(x + KEY_SIZE - 1, y, 2, KEY_SIZE, outline);
+}
+
 static void draw_key(int32_t x, int32_t y, uint32_t selected, uint16_t outline)
 {
     H->fill(x, y, KEY_SIZE, KEY_SIZE, C_KEY);
     H->fill(x, y, KEY_SIZE, 1, C_KEY_EDGE);
     disc(x + KEY_SIZE / 2, y + KEY_SIZE / 2, 5, C_KEY_HOLE);
     rim_arcs(x + KEY_SIZE / 2, y + KEY_SIZE / 2, 5, C_KEY_SHADOW, C_KEY_EDGE);
-    if (selected) {
-        H->fill(x - 1, y - 1, KEY_SIZE + 2, 2, outline);
-        H->fill(x - 1, y + KEY_SIZE - 1, KEY_SIZE + 2, 2, outline);
-        H->fill(x - 1, y, 2, KEY_SIZE, outline);
-        H->fill(x + KEY_SIZE - 1, y, 2, KEY_SIZE, outline);
-    }
+    if (selected)
+        draw_key_outline(x, y, outline);
+}
+
+static void draw_abc_highlight(uint32_t c, int32_t y)
+{
+    int32_t x = 200, yy = y + (int32_t)c * 28;
+
+    H->fill(x - 1, yy - 1, 34, 2, C_PRINT);
+    H->fill(x - 1, yy + 23, 34, 2, C_PRINT);
+    H->fill(x - 1, yy, 2, 24, C_PRINT);
+    H->fill(x + 31, yy, 2, 24, C_PRINT);
+}
+
+/* Remove a highlight box, restoring the button edge it covered. */
+static void erase_abc_highlight(uint32_t c, int32_t y)
+{
+    int32_t x = 200, yy = y + (int32_t)c * 28;
+
+    H->fill(x - 1, yy - 1, 34, 1, C_PANEL);
+    H->fill(x - 1, yy + 24, 34, 1, C_PANEL);
+    H->fill(x - 1, yy, 1, 24, C_PANEL);
+    H->fill(x + 32, yy, 1, 24, C_PANEL);
+    H->fill(x, yy, 32, 1, ABC_BTN[c]);
+    H->fill(x, yy + 23, 32, 1, ABC_BTN[c]);
+    H->fill(x, yy + 1, 1, 22, ABC_BTN[c]);
+    H->fill(x + 31, yy + 1, 1, 22, ABC_BTN[c]);
 }
 
 static void draw_abc_strip(uint32_t vi, int32_t y)
 {
     uint32_t c;
-    static const uint16_t BTN[3] = { C_A, C_B, C_C };
 
     for (c = 0; c < 3u; c++) {
         int32_t x = 200, yy = y + (int32_t)c * 28;
         char t[2];
-        H->fill(x, yy, 32, 24, BTN[c]);
+        H->fill(x, yy, 32, 24, ABC_BTN[c]);
         t[0] = (char)('A' + (int32_t)c);
         t[1] = 0;
-        text_strip_bold(x, yy + 4, 32, 0, t, C_KEY, BTN[c], 1);
-        if (vi == c) {
-            H->fill(x - 1, yy - 1, 34, 2, C_PRINT);
-            H->fill(x - 1, yy + 23, 34, 2, C_PRINT);
-            H->fill(x - 1, yy, 2, 24, C_PRINT);
-            H->fill(x + 31, yy, 2, 24, C_PRINT);
-        }
+        text_strip_bold(x, yy + 4, 32, 0, t, C_KEY, ABC_BTN[c], 1);
+        if (vi == c)
+            draw_abc_highlight(c, y);
     }
 }
 
@@ -536,6 +562,29 @@ static void draw_keys(uint32_t group, uint32_t vi)
 
     H->fill(196, 90, 44, 92, C_PANEL);
     draw_abc_strip(vi, ABC_STRIP_Y);
+}
+
+static void move_abc_highlight(uint32_t from, uint32_t to)
+{
+    if (from == to)
+        return;
+    if (from < 3u)
+        erase_abc_highlight(from, ABC_STRIP_Y);
+    if (to < 3u)
+        draw_abc_highlight(to, ABC_STRIP_Y);
+}
+
+static void update_group_outline(uint32_t group, uint32_t vi)
+{
+    uint32_t c;
+    int32_t x, y;
+
+    if (group >= 16u)
+        return;
+    c = group < 8u ? group : group - 8u;
+    x = KEY_X + (int32_t)c * (KEY_SIZE + KEY_GAP);
+    y = group < 8u ? KEY_YL : KEY_YU;
+    draw_key_outline(x, y, row_colour(vi));
 }
 
 static void play_icon(int32_t x, int32_t y)
@@ -687,10 +736,16 @@ static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
         have_drawn = 1u;
     } else {
         update_beat_lamps(running, beat);
-        if (group != c_group || vi != c_var) {
+        if (group != c_group) {
             draw_name(group, vi);
             if (page == 0u)
                 draw_keys(group, vi);
+        } else if (vi != c_var) {
+            draw_name(group, vi);
+            if (page == 0u && page == c_page) {
+                update_group_outline(group, vi);
+                move_abc_highlight(c_var, vi);
+            }
         }
         if (running != c_running || tempo != c_tempo ||
             swing != c_swing || mode != c_mode || ext != c_ext)
