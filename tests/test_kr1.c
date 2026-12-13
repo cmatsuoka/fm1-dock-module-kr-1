@@ -959,6 +959,32 @@ static void test_focus_view(void)
     hb_module.release();
 }
 
+static void test_shared_top(void)
+{
+    boot_idle();
+
+    /* Switching to a knob view whose top strip is unchanged leaves the beat
+     * lamps, rhythm name and status line alone instead of repainting them. */
+    ui_encoder(HB_ENC_KNOB2, 1);               /* master, not part of the top */
+    now_ms += 50u;
+    capture_reset();
+    hb_module.draw(0u);
+    CHECK(!full_fill, "knob view repainted the whole screen");
+    CHECK(!text_has("ROCK 1"), "knob view redrew the rhythm name");
+    CHECK(!text_has("120 BPM"), "knob view redrew the status line");
+    CHECK(text_has("MASTER"), "knob view did not draw its caption");
+
+    /* Returning to the main screen keeps the shared top strip as well. */
+    ui_button(HB_BTN_HOME);
+    now_ms += 50u;
+    capture_reset();
+    hb_module.draw(0u);
+    CHECK(!full_fill, "main view repainted the whole screen");
+    CHECK(!text_has("ROCK 1"), "main view redrew the rhythm name");
+    CHECK(!text_has("120 BPM"), "main view redrew the status line");
+    hb_module.release();
+}
+
 /* ---- persistence ---------------------------------------------------- */
 
 static void test_persistence(void)
@@ -1051,6 +1077,7 @@ int main(void)
     test_button_leds();
     test_presets_wrap();
     test_focus_view();
+    test_shared_top();
     test_persistence();
 
     if (failures) {

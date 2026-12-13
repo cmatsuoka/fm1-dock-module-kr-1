@@ -45,12 +45,19 @@
 #define KEY_YL   138
 #define ABC_STRIP_Y 96
 
+/* The beat lamps, rhythm name and status line shared by the idle, key-detail
+ * and knob-focus views. Keeping this strip when a view switch does not change
+ * its contents avoids a distracting repaint over the slow panel bus. */
+#define TOP_H 70
+
 static const hb_host_t *H;
 
 static uint32_t have_drawn;
 static uint32_t c_view;                         /* 0 idle, 1 detail, 2 presets, 3 focus, 4 menu */
 static uint32_t c_group, c_var, c_running, c_beat, c_tempo, c_swing, c_mode, c_lamps;
 static uint32_t c_ext;
+static uint32_t c_top_valid, c_top_group, c_top_var, c_top_running, c_top_beat,
+                c_top_tempo, c_top_swing, c_top_mode, c_top_ext;
 static uint32_t c_menu_sel, c_midi_on, c_midi_sync, c_midi_ch;
 static uint32_t c_detail_group, c_presets_index;
 static uint32_t c_page, c_fx_mode, c_save_notice;
@@ -406,6 +413,59 @@ static void draw_status(const kr1_settings_t *s, uint32_t running)
     H->cv_blit(0, 54);
 }
 
+static uint32_t top_ext(const kr1_settings_t *s)
+{
+    return (s->midi_on && s->midi_sync) ? 1u : 0u;
+}
+
+static void top_forget(void)
+{
+    c_top_valid = 0u;
+}
+
+static void top_remember(const kr1_settings_t *s, uint32_t group, uint32_t vi,
+                         uint32_t running, uint32_t beat)
+{
+    c_top_valid = 1u;
+    c_top_group = group;
+    c_top_var = vi;
+    c_top_running = running;
+    c_top_beat = beat;
+    c_top_tempo = s->tempo_bpm;
+    c_top_swing = s->swing_pct;
+    c_top_mode = s->swing_mode;
+    c_top_ext = top_ext(s);
+}
+
+/* Redraw the beat lamps, rhythm name and status line only where they changed,
+ * and clear the body below them. A view switch whose top is unchanged leaves
+ * that strip alone instead of repainting it. */
+static void paint_top(const kr1_settings_t *s, uint32_t group, uint32_t vi,
+                      uint32_t running, uint32_t beat, uint32_t full)
+{
+    uint32_t status_changed;
+
+    if (full || !c_top_valid) {
+        H->fill(0, 0, 240, 240, C_PANEL);
+        draw_beat_lamps(running, beat);
+        draw_name(group, vi);
+        draw_status(s, running);
+    } else {
+        H->fill(0, TOP_H, 240, 240 - TOP_H, C_PANEL);
+        if (group != c_top_group || vi != c_top_var)
+            draw_name(group, vi);
+        status_changed = running != c_top_running ||
+                         s->tempo_bpm != c_top_tempo ||
+                         s->swing_pct != c_top_swing ||
+                         s->swing_mode != c_top_mode ||
+                         top_ext(s) != c_top_ext;
+        if (status_changed)
+            draw_status(s, running);
+        update_beat_lamps(running, beat);
+    }
+    top_remember(s, group, vi, running, beat);
+}
+
 static void draw_save_notice(void)
 {
     const int32_t x = 72, y = 71, w = 96, h = 18;
@@ -592,12 +652,9 @@ static void draw_mixer(const kr1_settings_t *s, uint32_t page)
 
 static void draw_idle_full(const kr1_settings_t *s, uint32_t page, uint32_t group,
                            uint32_t vi, uint32_t running, uint32_t beat,
-                           uint32_t lamps)
+                           uint32_t lamps, uint32_t full)
 {
-    H->fill(0, 0, 240, 240, C_PANEL);
-    draw_beat_lamps(running, beat);
-    draw_name(group, vi);
-    draw_status(s, running);
+    paint_top(s, group, vi, running, beat, full);
     if (page != 0u)
         draw_mixer(s, page);
     else
@@ -619,7 +676,7 @@ static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     uint32_t lamps = snap->lamps;
 
     if (full || !have_drawn || c_view != 0u) {
-        draw_idle_full(s, page, group, vi, running, beat, lamps);
+        draw_idle_full(s, page, group, vi, running, beat, lamps, full);
         have_drawn = 1u;
     } else {
         update_beat_lamps(running, beat);
@@ -646,6 +703,7 @@ static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
         update_bottom(running, mode, lamps);
     }
 
+    top_remember(s, group, vi, running, beat);
     c_view = 0u;
     c_group = group;
     c_var = vi;
@@ -755,16 +813,14 @@ static void draw_detail(const kr1_settings_t *s, const kr1_snapshot_t *snap,
         detail_group != c_detail_group || group != c_group ||
         vi != c_var || running != c_running || tempo != c_tempo ||
         swing != c_swing || mode != c_mode || ext != c_ext) {
-        H->fill(0, 0, 240, 240, C_PANEL);
-        draw_beat_lamps(running, beat);
-        draw_name(group, vi);
-        draw_status(s, running);
+        paint_top(s, group, vi, running, beat, full);
         draw_detail_art(detail_group, vi);
         have_drawn = 1u;
     } else {
         update_beat_lamps(running, beat);
     }
 
+    top_remember(s, group, vi, running, beat);
     c_view = 1u;
     c_detail_group = detail_group;
     c_group = group;
@@ -895,6 +951,8 @@ static void draw_presets(const kr1_settings_t *s, const kr1_snapshot_t *snap,
         }
     }
 
+    /* The overlay covers the status line, so the next view must repaint it. */
+    top_forget();
     c_view = 2u;
     c_presets_index = index;
     c_group = group;
@@ -1212,11 +1270,10 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
 
     if (full || !have_drawn || c_view != 3u || kind != c_focus ||
         group != c_focus_group || page != c_focus_page ||
-        s->fx_mode != c_focus_mode || running != c_running) {
-        H->fill(0, 0, 240, 240, C_PANEL);
-        draw_beat_lamps(running, beat);
-        draw_name(selected_group(s), variation_index(s->rhythm));
-        draw_status(s, running);
+        s->fx_mode != c_focus_mode || running != c_running ||
+        selected_group(s) != c_group || variation_index(s->rhythm) != c_var) {
+        paint_top(s, selected_group(s), variation_index(s->rhythm), running,
+                  beat, full);
         H->cv_begin(240, 96, C_PANEL);
         draw_knob(FOCUS_CX, cy - FOCUS_CANVAS_Y, r, large);
         H->cv_blit(0, FOCUS_CANVAS_Y);
@@ -1232,13 +1289,16 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
             erase_marker(FOCUS_CX, cy, r, c_focus_posx);
             draw_marker(FOCUS_CX, cy, r, posx);
         }
-        if (raw != c_focus_raw) {
-            if (kind == KR1_FOCUS_TEMPO || kind == KR1_FOCUS_SWING)
-                draw_status(s, running);
+        if (raw != c_focus_raw)
             draw_focus_value(kind, s, group);
-        }
+        if (running != c_top_running || s->tempo_bpm != c_top_tempo ||
+            s->swing_pct != c_top_swing || s->swing_mode != c_top_mode ||
+            top_ext(s) != c_top_ext)
+            draw_status(s, running);
     }
 
+    top_remember(s, selected_group(s), variation_index(s->rhythm), running,
+                 beat);
     c_view = 3u;
     c_focus = kind;
     c_focus_group = group;
@@ -1250,6 +1310,10 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     c_var = variation_index(s->rhythm);
     c_running = running;
     c_beat = beat;
+    c_tempo = s->tempo_bpm;
+    c_swing = s->swing_pct;
+    c_mode = s->swing_mode;
+    c_ext = top_ext(s);
 }
 
 /* ---- GLOBAL / MIDI menu ------------------------------------------------- */
@@ -1337,6 +1401,7 @@ static void draw_menu(const kr1_settings_t *s, uint32_t sel, uint32_t full)
     }
 
     have_drawn = 1u;
+    top_forget();
     c_view = 4u;
     c_menu_sel = sel;
     c_midi_on = s->midi_on;
@@ -1348,6 +1413,7 @@ void kr1_display_reset(const hb_host_t *h)
 {
     H = h;
     have_drawn = 0u;
+    top_forget();
     c_view = 0xFFFFFFFFu;
     c_save_notice = 0u;
 }
