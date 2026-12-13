@@ -10,7 +10,7 @@
 KR-1 is an [fm1-dock](https://github.com/joakimeriksson/fm1-dock) module
 inspired by the Korg KR-55 drum machine. The sound engine is
 [libkrypton](https://github.com/cmatsuoka/libkrypton), an integer-only
-reimplementation of the KR-55's twelve analogue voices and masked-ROM rhythm
+reimplementation of the KR-55's twelve analog voices and masked-ROM rhythm
 sequencer.
 
 ## Features

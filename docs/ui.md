@@ -85,8 +85,8 @@ the original machine. Convert with the host's `HB_RGB(r, g, b)` helper.
 | Rhythm key edge | `#464640` | key outline and dimple highlight |
 | Rhythm key hole | `#0d0d0c` | dimple shadow |
 
-The on-screen A/B/C **strip** uses the darker button colours; the printed
-rhythm names and the active variation use the lighter print-row colours.
+The on-screen A/B/C **strip** uses the darker button colors; the printed
+rhythm names and the active variation use the lighter print-row colors.
 
 ## Physical controls and LEDs
 
@@ -106,7 +106,7 @@ Hard buttons:
 
 | Button | Action |
 |---|---|
-| `PLAY` | Start or stop the selected rhythm; under `SYNC = EXT` it arms a start that plays the main pattern (see the GLOBAL menu) |
+| `PLAY` | Start or stop the selected rhythm; under `SYNC = EXT` it arms a start that plays the main pattern (see [MIDI support](midi.md)) |
 | `SEQ` | Intro/fill; a press while stopped also starts the transport. Under `SYNC = EXT` a stopped press arms a start that plays the intro |
 | `SEL` | Cycle the pages: MAIN -> VOL 1 -> VOL 2 -> MAIN |
 | `FX` | On a volume page, cycle VOLUME -> PAN; no action on MAIN |
@@ -140,14 +140,14 @@ on the mixer pages.
 On a mixer page (`VOL 1`/`VOL 2`): `SEL` is lit (a non-MAIN page is open),
 `FX` glows, and `GLO`, `HOME`, `SEQ`, `SAVE` and `PLAY` follow the same rules
 as on MAIN.
-
 In the GLOBAL menu: `GLO` is lit (the open view's own button), `HOME`,
 `SEL` and `PLAY` glow (`SEL` changes the value, `PLAY` starts/stops, or arms
 under `SYNC = EXT`, and leaves the menu open), and the other button LEDs are
 off. `PLAY` is lit while the transport is running. Under `SYNC = EXT` the
 arming button blinks while stopped and waiting for a MIDI start: `PLAY` alone
-when armed with `PLAY`, both `PLAY` and `SEQ` when armed with `SEQ`. The arm
-survives the clock's stop, so the machine keeps following the DAW's transport.
+when armed with `PLAY`, both `PLAY` and `SEQ` when armed with `SEQ`. The
+arming model — what is armed, and how the arm survives the clock's stop — is
+in [MIDI support](midi.md).
 
 The host's module picker temporarily drives the `SEL` LED and restores the
 module's LED state when it closes. A full redraw re-asserts all button LEDs
@@ -159,7 +159,7 @@ From top to bottom:
 
 1. **Beat lamps** at the very top: eight lamps, one per beat.
 2. **Rhythm name**: the current group and variation, always visible and in
-   the current A/B/C print-row colour.
+   the current A/B/C print-row color.
 3. **Status line**: running/stopped, tempo, swing amount and swing mode.
 4. **Rhythm keys**: two rows of eight unlabeled, compact black keys, or the
    mixer content on a volume page.
@@ -184,10 +184,10 @@ bottom.
 - Visible on the idle/rhythm-key, mixer, PRESETS, key-detail and knob focus
   views. It is hidden only by the full-screen GLOBAL menu.
 - Show the selected rhythm name without an A/B/C suffix, for example `RUMBA`
-  rather than `RUMBA B`. The variation is conveyed by the print-row colour
+  rather than `RUMBA B`. The variation is conveyed by the print-row color
   and the A/B/C strip.
-- Use the variation's print-row colour: A orange, B cream, C green.
-- Use the 20 px bold display font on a single centred line. Never hide the
+- Use the variation's print-row color: A orange, B cream, C green.
+- Use the 20 px bold display font on a single centered line. Never hide the
   name behind an overlay.
 
 ### Status line
@@ -197,8 +197,8 @@ STOP   120 BPM   SWING 67%   ONLY
 ```
 
 - Running/stopped is shown by `RUN`/`STOP`; `RUN` uses the pilot red and
-  `STOP` the dim print colour.
-- Tempo is emphasised; the swing amount is supporting information, and the
+  `STOP` the dim print color.
+- Tempo is emphasized; the swing amount is supporting information, and the
   swing mode (`ONLY`/`ALL`) is drawn in the A-button orange.
 - With external MIDI sync the tempo reads `EXT` and the swing reads
   `SWING 2:1`.
@@ -210,16 +210,16 @@ STOP   120 BPM   SWING 67%   ONLY
 
 - The 16 rhythm keys are unlabeled, square or close to square, and compact.
 - Upper row: groups 9-16. Lower row: groups 1-8.
-- The selected key is outlined in the variation's print-row colour.
+- The selected key is outlined in the variation's print-row color.
 - Each key has a circular dimple drawn as a depression: shadow on the upper
   rim, highlight on the lower rim.
-- The A/B/C strip uses the button colours and is smaller than the keys. The
+- The A/B/C strip uses the button colors and is smaller than the keys. The
   current variation is outlined.
-- The key grid is vertically centred against the A/B/C strip.
+- The key grid is vertically centered against the A/B/C strip.
 
 ### Transport row
 
-- START/STOP uses a cabinet-coloured button with a play triangle and a
+- START/STOP uses a cabinet-colored button with a play triangle and a
   running lamp (red while running, dark while stopped).
 - INTRO/FILL has two red lamps, one for INTRO and one for FILL IN, in
   opposite top corners of its rectangle, with a small margin from the edges.
@@ -227,7 +227,7 @@ STOP   120 BPM   SWING 67%   ONLY
   `KRYPTON_SWING_ONLY` / `KRYPTON_SWING_ALL_RHYTHMS` order. It reflects the
   physical OP4 / OP5 black keys and lights the selected key's LED.
 
-## Rhythm selection and A/B/C behaviour
+## Rhythm selection and A/B/C behavior
 
 - The 16 white keys map to groups 1..16, left to right.
 - Key-down adds the group to the asserted mask. A short release latches it, so
@@ -242,7 +242,7 @@ STOP   120 BPM   SWING 67%   ONLY
   clears the selection. The empty mask
   is passed to libkrypton and the rhythm name reads `(none)`.
 - The library resolves the mask: highest set bit wins, with the
-  WALTZ/BALLAD/5/4 meter rules and the Swing-with-a-right-neighbour rule.
+  WALTZ/BALLAD/5/4 meter rules and the Swing-with-a-right-neighbor rule.
 - Light key LEDs from the latched mask. With no key latched, no rhythm key is
   lit and the rhythm name reads `(none)`. Update only when the selection
   changes; never poll the pattern view for this.
@@ -275,11 +275,11 @@ STOP   120 BPM   SWING 67%   ONLY
   it.
 - Draw the printed bracket art that groups the three names, with a connector
   to the key. Leave a readable gap between the key and the bracket.
-- The current variation's row is filled with the highlight colour and
-  outlined in the printed-text colour. The three names and their A/B/C labels
-  use the row colours.
+- The current variation's row is filled with the highlight color and
+  outlined in the printed-text color. The three names and their A/B/C labels
+  use the row colors.
 - Repeat the small vertical A/B/C strip on the detail screen, in the same
-  size, colours and position as the main screen.
+  size, colors and position as the main screen.
 - Leave a clear gap between the persistent status line and the detail
   content: the lower-row key and the upper-row names must not crowd it.
 - Do not show a row/group label or a bottom hint.
@@ -290,9 +290,9 @@ STOP   120 BPM   SWING 67%   ONLY
   panel order, crossing group boundaries freely.
 - Each row is prefixed with the group number, repeated for each rhythm of the
   same group, so the group system is visible without requiring it.
-- Show five neighbouring rhythms and a `n/48` counter. The selected row uses
+- Show five neighboring rhythms and a `n/48` counter. The selected row uses
   the host 16 px font in bold and is framed; the others are regular. Names
-  use their A/B/C print-row colour.
+  use their A/B/C print-row color.
 - Selecting a rhythm sets both the group and the variation. The persistent
   rhythm-name line keeps showing the current selection.
 - The overlay closes after about 1.5 s without a detent, or on any other
@@ -331,7 +331,7 @@ detent, or immediately on a key or button press.
 - Small knobs draw all eleven remaining ticks.
 - Large knobs omit the first and last ticks too (nine ticks), because those
   positions carry the scale labels or swing symbols.
-- Every tick has the same length, colour and line weight.
+- Every tick has the same length, color and line weight.
 - Tick labels use the small font.
 - TEMPO: `SLOW`, `1` ... `9`, `FAST` at the first, intermediate and last
   positions.
@@ -381,11 +381,11 @@ pages. `KNOB4` is the tempo on every page; on MAIN `KNOB1` is swing,
 The defaults match the kr79 panel: swing and master at half travel (the
 classic 2:1 cadence, shown as 67% swing, and the 1.00 master level with the
 knob pointing up), group-volume knobs at 72% of travel (kr79's
-`groupGainFromKnob(0.72)`, just over unity) and centre pan (50%). The FX mode
+`groupGainFromKnob(0.72)`, just over unity) and center pan (50%). The FX mode
 and the twelve group values are part of the settings record. The mixer page is
 a session view: the module always starts on MAIN.
 
-## GLOBAL menu (MIDI)
+## GLOBAL menu
 
 `GLO` opens a full-screen menu; `GLO` or `HOME` closes it. The `PRESETS`
 encoder moves between the rows; the `SELECT` encoder or the `SEL` button
@@ -395,44 +395,11 @@ The top line reads the module version on the left and the libkrypton version
 on the right, and the bottom line is the usual `SEL: CHANGE    HOME: BACK`
 hint.
 
-| Row | Values | Meaning |
-|---|---|---|
-| `MIDI` | `OFF` / `ON` | Enable MIDI input (with `SYNC`, external clock and transport). Default `OFF` |
-| `SYNC` | `OFF` / `EXT` | Follow the external 24-PPQN MIDI clock. Only used when MIDI is on |
-| `CHANNEL` | 1..16 | Note channel, default `10` (the General MIDI percussion channel). Only shown when built with `KR1_MIDI_IN` |
-
-The `SYNC` and (when present) `CHANNEL` values are dimmed while `MIDI` is
-`OFF`.
-
-Triggering instruments from MIDI notes is disabled in the default build: a
-note can call into libkrypton at an arbitrary point in the block, and the CPU
-headroom is too small to promise it stays inside the budget. Define
-`KR1_MIDI_IN` at build time to enable it; this also adds the `CHANNEL` row.
-The `MIDI` and `SYNC` rows (clock and transport) are always available.
-
-When `KR1_MIDI_IN` is defined, notes are mapped with the General MIDI
-percussion map folded onto the twelve KR-1 voices (the same map kr79 uses:
-GM1 notes 35..81 plus the GM2 extensions 27..34 and 82..87). Only a note-on on
-the selected channel with a non-zero velocity triggers a voice; note-off and
-other controllers are ignored. The host's `OPTIONS > MIDI CH` filter still
-applies first: leave it on `ALL` to let the module's `CHANNEL` choose the
-original channel (when the host filters, it rewrites the message to channel 1).
-
-With `SYNC = EXT` the module follows the DAW clock: `F8` advances the
-sequencer, `FA`/`FB` start it and `FC` stops it. The transport belongs to the
-DAW, so `PLAY` and `SEQ` do not start it directly. While stopped, `PLAY` arms
-a start that plays the main pattern and `SEQ` arms one that plays the group's
-intro; the next `FA`/`FB` plays it, and an unarmed `FA`/`FB` plays nothing. The
-arm survives the clock's stop, so the machine keeps following the DAW's
-transport until the arming button is pressed again (which takes the arm back)
-or MIDI/SYNC is turned off; a press on the running transport stops it locally
-and drops the arm. While armed and stopped the arming button blinks (`PLAY`,
-plus `SEQ` for the intro); while running `PLAY` is lit. The tempo follows the clock,
-so `KNOB4` (tempo) does nothing; the status line shows `EXT`. The swing feel
-is locked to the classic 2:1 triplet, so `KNOB1` (swing amount) does nothing
-and the status line shows `SWING 2:1`; the `OP4`/`OP5` swing ONLY/ALL switch
-still selects which rhythms swing. Turning MIDI off or SYNC to `OFF` returns
-the tempo to the stored value and the internal clock.
+The rows are `MIDI` (`OFF`/`ON`), `SYNC` (`OFF`/`EXT`) and, when built with
+`KR1_MIDI_IN`, `CHANNEL` (1..16). `SYNC` and `CHANNEL` are dimmed while
+`MIDI` is `OFF`. What the settings do — external clock and transport sync,
+the arming behavior under `SYNC = EXT`, and the disabled note triggering —
+is documented in [MIDI support](midi.md).
 
 ## Settings persistence
 
@@ -488,4 +455,4 @@ The idle screen, mixer pages, knob focus view, key detail view, PRESETS
 overlay and GLOBAL menu are implemented in `kr-1/kr1_display.c`. The
 page/FX/knob, white-key, right-hand-black-key A/B/C, OP4/OP5 swing, PRESETS
 and button-LED gestures are in `kr-1/kr1_module.c`. Keep this document in
-sync when the screen layout or behaviour changes.
+sync when the screen layout or behavior changes.

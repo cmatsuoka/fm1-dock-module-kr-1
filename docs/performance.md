@@ -9,7 +9,7 @@ libkrypton `7282ecb`, using fm1-emu's `fm1-live` 0.5.1
 
 Each rhythm plays for about 4.4 s after `PLAY`, with swing 50 %, ONLY,
 master 50 % and the group volumes at their defaults. The pan setting made
-no measurable difference (at most 0.2 points), so only the centred runs
+no measurable difference (at most 0.2 points), so only the centered runs
 are shown.
 
 | Rhythm | 120 BPM | 380 BPM |
@@ -67,8 +67,8 @@ are shown.
 
 Intro and fill-in figures are one per group; each row covers all three
 rhythms. Each run selects the group with variation NONE, starts the
-transport stopped and triggers the figure with `SEQ`. `c` is centred;
-*pan* has all six group pans off centre.
+transport stopped and triggers the figure with `SEQ`. `c` is centered;
+*pan* has all six group pans off center.
 
 | # | Rhythms | 120 c | 120 pan | 380 c | 380 pan |
 |---:|---|---:|---:|---:|---:|
