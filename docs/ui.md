@@ -141,9 +141,10 @@ On a mixer page (`VOL 1`/`VOL 2`): `SEL` is lit (a non-MAIN page is open),
 `FX` glows, and `GLO`, `HOME`, `SEQ`, `SAVE` and `PLAY` follow the same rules
 as on MAIN.
 
-In the GLOBAL menu: `GLO` is lit (the open view's own button), `HOME` and
-`SEL` glow (`SEL` changes the value), and the other button LEDs are off.
-`PLAY` stays lit if the transport is running.
+In the GLOBAL menu: `GLO` is lit (the open view's own button), `HOME`,
+`SEL` and `PLAY` glow (`SEL` changes the value, `PLAY` toggles the
+transport and leaves the menu open), and the other button LEDs are off.
+`PLAY` is lit while the transport is running.
 
 The host's module picker temporarily drives the `SEL` LED and restores the
 module's LED state when it closes. A full redraw re-asserts all button LEDs
@@ -385,7 +386,8 @@ a session view: the module always starts on MAIN.
 
 `GLO` opens a full-screen menu; `GLO` or `HOME` closes it. The `PRESETS`
 encoder moves between the rows; the `SELECT` encoder or the `SEL` button
-changes the highlighted value. No other control acts while the menu is open.
+changes the highlighted value. `PLAY` still starts and stops the transport
+without closing the menu. No other control acts while the menu is open.
 The top line reads the module version on the left and the libkrypton version
 on the right, and the bottom line is the usual `SEL: CHANGE    HOME: BACK`
 hint.

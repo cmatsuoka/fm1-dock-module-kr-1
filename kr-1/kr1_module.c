@@ -313,6 +313,7 @@ static void update_button_leds(uint32_t force)
         want[HB_BTN_GLO] = 1u;                  /* the menu's own button */
         want[HB_BTN_HOME] = 2u;                 /* also closes the menu */
         want[HB_BTN_SEL] = 2u;                  /* changes the value */
+        want[HB_BTN_PLAY] = 2u;                 /* still toggles transport */
     } else {
         want[HB_BTN_GLO] = 2u;
         want[HB_BTN_SEL] = page != 0u ? 1u : 2u; /* a mixer page is open */
@@ -998,13 +999,19 @@ static void ui(uint32_t ev, int32_t arg)
     uint32_t kind = HB_EV_KIND(ev);
     int32_t v;
 
-    /* GLOBAL menu: GLO or HOME closes it, PRESETS moves, SELECT or SEL edits. */
+    /* GLOBAL menu: GLO or HOME closes it, PRESETS moves, SELECT or SEL edits.
+     * PLAY still starts and stops the transport from every screen, so it works
+     * here too without closing the menu. */
     if (menu_active) {
         if (kind == HB_EV_BTN_DOWN) {
             if (id == HB_BTN_GLO || id == HB_BTN_HOME)
                 menu_active = 0u;
-            else if (id == HB_BTN_SEL)
+            else if (id == HB_BTN_PLAY) {
+                run_want = !run_want;
+                kr1_request_post(run_want ? KR1_REQ_START : KR1_REQ_STOP, 0, 0);
+            } else if (id == HB_BTN_SEL) {
                 menu_edit(0);
+            }
         } else if (kind == HB_EV_ENC) {
             if (id == HB_ENC_PRESETS) {
                 int32_t s = (int32_t)menu_sel;
