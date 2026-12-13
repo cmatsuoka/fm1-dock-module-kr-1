@@ -750,6 +750,12 @@ static void abc_press(uint32_t i)
     abc_down |= bit;
     abc_latch |= bit;
     abc_down_ms[i] = H->ms();
+    /* There is no short/long distinction for a bank that was not latched, so
+     * assert the selection on key-down instead of waiting for the release. */
+    set_selection(group_latch ? highest_group(group_latch) : KR1_GROUP_NONE,
+                  resolve_variation(abc_latch));
+    post_select_mask(abc_latch);
+    mark_dirty();
 }
 
 static void abc_up(uint32_t i)
@@ -762,17 +768,17 @@ static void abc_up(uint32_t i)
     abc_down &= ~bit;
     held = H->ms() - abc_down_ms[i];
     /* A short release keeps every bank of the gesture, so the result does not
-     * depend on release order. A lone short press replaces the selection with
-     * just this bank. A lone long press releases a latched bank while it is
-     * still held (poll_long_press); a long press during a chord does not
-     * unselect, so holding several keys at once never clears the selection. */
+     * depend on release order. A lone short press on an unlatched bank selects
+     * it; a short press on an already latched bank is ignored. A lone long
+     * press releases a bank that was already latched when it went down
+     * (poll_long_press); a long press during a chord does not unselect, so
+     * holding several keys at once never clears the selection. */
     if (abc_long_fired & bit) {
         abc_long_fired &= ~bit;
     } else if (held >= KR1_KEY_HOLD_MS && !abc_chord) {
-        if ((abc_prelatched & bit) ||
-            (resolve_variation(abc_latch) == ABC_VARIATION[i]))
+        if (abc_prelatched & bit)
             abc_latch &= ~bit;
-    } else if (!abc_chord) {
+    } else if (!abc_chord && !(abc_prelatched & bit)) {
         abc_latch = bit;
     }
     abc_prelatched &= ~bit;
@@ -902,18 +908,18 @@ static void key_up(uint32_t id)
         return;
     key_mask &= (uint16_t)~bit;
     /* A short release keeps the key latched, so a chord stays selected after
-     * the fingers are gone. A lone short press replaces the selection with
-     * just this key. A lone long press on a latched key releases just that
-     * key while it is still held (poll_long_press); the other latched keys
-     * stay selected. A long press during a chord does not unselect, so
-     * holding several keys at once never clears the selection. */
+     * the fingers are gone. A lone short press on an unlatched key selects it;
+     * a short press on an already latched key is ignored. A lone long press
+     * releases a key that was already latched when it went down
+     * (poll_long_press); the other latched keys stay selected. A long press
+     * during a chord does not unselect, so holding several keys at once never
+     * clears the selection. */
     if (group_long_fired & bit) {
         group_long_fired &= (uint16_t)~bit;
     } else if (H->ms() - group_down_ms[g] >= KR1_KEY_HOLD_MS && !group_chord) {
-        if ((group_prelatched & bit) ||
-            (highest_group(group_latch) == (uint32_t)g))
+        if (group_prelatched & bit)
             group_latch &= (uint16_t)~bit;
-    } else if (!group_chord) {
+    } else if (!group_chord && !(group_prelatched & bit)) {
         group_latch = bit;
     }
     group_prelatched &= (uint16_t)~bit;
@@ -930,7 +936,9 @@ static void key_up(uint32_t id)
 
 /* Apply a long press as soon as the threshold passes, from the main loop, so
  * the selection changes while the key is still held instead of on release.
- * A gesture that pressed several keys together never unselects. */
+ * Only a key that was already latched when it went down is unselected: a long
+ * press on an unlatched key keeps it, acting like a short press. A gesture
+ * that pressed several keys together never unselects. */
 static void poll_long_press(uint32_t now)
 {
     uint16_t groups_changed = 0u;
@@ -944,8 +952,7 @@ static void poll_long_press(uint32_t now)
         if (now - group_down_ms[i] < KR1_KEY_HOLD_MS || group_chord)
             continue;
         group_long_fired |= bit;
-        if ((group_prelatched & bit) ||
-            (highest_group(group_latch) == i)) {
+        if (group_prelatched & bit) {
             group_latch &= (uint16_t)~bit;
             groups_changed = 1u;
         }
@@ -970,8 +977,7 @@ static void poll_long_press(uint32_t now)
         if (now - abc_down_ms[i] < KR1_KEY_HOLD_MS || abc_chord)
             continue;
         abc_long_fired |= bit;
-        if ((abc_prelatched & bit) ||
-            (resolve_variation(abc_latch) == ABC_VARIATION[i])) {
+        if (abc_prelatched & bit) {
             abc_latch &= ~bit;
             abc_changed = 1u;
         }

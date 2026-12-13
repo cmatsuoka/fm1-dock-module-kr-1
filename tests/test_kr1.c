@@ -610,8 +610,8 @@ static void test_group_masks(void)
         CHECK(led_state[HB_LED_KEY(GROUP_KEY[k])] == 0u,
               "group %u LED lit with no selection", (unsigned)k);
 
-    /* 5 and 7 pressed as a chord stay selected; pressing 5 alone again then
-     * replaces the selection with just group 5. */
+    /* 5 and 7 pressed as a chord stay selected; a short press on the already
+     * latched 5 is ignored, so the chord stays. */
     ui_key_down(GROUP_KEY[5]);
     ui_key_down(GROUP_KEY[7]);
     ui_key_up(GROUP_KEY[5]);
@@ -638,9 +638,10 @@ static void test_group_masks(void)
     ui_key_up(GROUP_KEY[5]);
     drain_block();
     take_snapshot(&s);
-    CHECK(s.group == 5u, "lone 5 press gave group %u", (unsigned)s.group);
-    CHECK(s.group_buttons == (uint16_t)(1u << 5),
-          "lone 5 press left mask %04x", (unsigned)s.group_buttons);
+    CHECK(s.group == 7u, "short latched 5 press gave group %u",
+          (unsigned)s.group);
+    CHECK(s.group_buttons == (uint16_t)((1u << 5) | (1u << 7)),
+          "short latched 5 press left mask %04x", (unsigned)s.group_buttons);
     hb_module.release();
 }
 
@@ -683,13 +684,14 @@ static void test_abc(void)
     CHECK(s.variation == KRYPTON_VARIATION_C, "A/C chord gave %u",
           (unsigned)s.variation);
 
-    /* A lone short press on a latched bank replaces the chord with it. */
+    /* A short press on the already latched A is ignored, so the A/C union
+     * stays and keeps resolving to C. */
     ui_key_down(ABC_KEY[0]);
     ui_key_up(ABC_KEY[0]);
     drain_block();
     take_snapshot(&s);
-    CHECK(s.variation == KRYPTON_VARIATION_A, "lone A press gave %u",
-          (unsigned)s.variation);
+    CHECK(s.variation == KRYPTON_VARIATION_C,
+          "short latched A press gave %u", (unsigned)s.variation);
 
     module_init();                     /* a chord long press keeps every bank */
     ui_key_down(ABC_KEY[0]);
@@ -702,6 +704,64 @@ static void test_abc(void)
     take_snapshot(&s);
     CHECK(s.variation == KRYPTON_VARIATION_C,
           "long C during A/C chord gave %u", (unsigned)s.variation);
+    hb_module.release();
+}
+
+static void test_long_press_unlatched(void)
+{
+    kr1_snapshot_t s;
+
+    module_init();                             /* ROCK 1 A, group 13 */
+    /* A long press on a key that was not latched selects it, like a short
+     * press, instead of unselecting it. */
+    ui_key_down(GROUP_KEY[5]);
+    now_ms += 1600u;
+    ui_poll();
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.group_buttons == (uint16_t)(1u << 5),
+          "long unlatched key left mask %04x", (unsigned)s.group_buttons);
+    ui_key_up(GROUP_KEY[5]);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.group_buttons == (uint16_t)(1u << 5),
+          "long unlatched release changed mask to %04x",
+          (unsigned)s.group_buttons);
+
+    /* The same key, now latched, still clears on a long press. */
+    now_ms += 1600u;
+    ui_key_down(GROUP_KEY[5]);
+    now_ms += 1600u;
+    ui_poll();
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.group_buttons == 0u, "long latched key left mask %04x",
+          (unsigned)s.group_buttons);
+    ui_key_up(GROUP_KEY[5]);
+
+    module_init();                             /* A latched by default */
+    ui_key_down(ABC_KEY[2]);                   /* C, not latched */
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.variation == KRYPTON_VARIATION_C,
+          "unlatched C registered on key down as %u", (unsigned)s.variation);
+    now_ms += 1600u;
+    ui_poll();
+    ui_key_up(ABC_KEY[2]);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.variation == KRYPTON_VARIATION_C,
+          "long unlatched C gave %u", (unsigned)s.variation);
+
+    now_ms += 1600u;
+    ui_key_down(ABC_KEY[2]);                   /* C, now latched */
+    now_ms += 1600u;
+    ui_poll();
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.variation == KRYPTON_VARIATION_NONE,
+          "long latched C gave %u", (unsigned)s.variation);
+    ui_key_up(ABC_KEY[2]);
     hb_module.release();
 }
 
@@ -986,6 +1046,7 @@ int main(void)
     test_levels();
     test_group_masks();
     test_abc();
+    test_long_press_unlatched();
     test_led_resync();
     test_button_leds();
     test_presets_wrap();

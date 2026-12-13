@@ -227,11 +227,13 @@ STOP   120 BPM   SWING 67%   ONLY
 
 - The 16 white keys map to groups 1..16, left to right.
 - Key-down adds the group to the asserted mask. A short release latches it, so
-  keys pressed together stay selected together. A lone short press replaces
-  the selection with just that key, even when it was already selected.
+  keys pressed together stay selected together. A short press on a key that is
+  already selected is ignored; only a long press changes an already latched
+  key.
 - A long press (hold past 1500 ms) on a latched rhythm key releases just that
   key as soon as the threshold is reached, while the key is still held. This
   lets the user clear the selection key by key, down to no button held. A long
+  press on a key that was not already selected acts like a short press. A long
   press during a chord does not unselect, so holding several keys at once never
   clears the selection. The empty mask
   is passed to libkrypton and the rhythm name reads `(none)`.
@@ -244,11 +246,13 @@ STOP   120 BPM   SWING 67%   ONLY
   They latch the variation. A long press (hold past 1500 ms) on a latched bank
   releases just that bank while it is still held; the others stay latched, or
   the variation falls to `KRYPTON_VARIATION_NONE` (the group's intro/fill loop)
-  when none remain. A long press during a chord does not unselect.
+  when none remain. A long press on a bank that was not already selected acts
+  like a short press. A long press during a chord does not unselect. A short
+  press on a bank that is already selected is ignored.
 - Multiple A/B/C masks may be passed as a union; show the resolved variation,
-  not the raw mask. A short press latches the gesture's banks, so the result
-  does not depend on the release order. A lone short press on a bank replaces
-  the selection with just that bank.
+  not the raw mask. A bank that was not already selected latches on key-down, so
+  the variation updates without waiting for a release. A short press latches the
+  gesture's banks, so the result does not depend on the release order.
 - `PRESETS` sets group and variation. Pressing a white key afterwards changes
   only the group and keeps the current variation.
 - The black keys C#4 (`OP4`) and D#4 (`OP5`) are the swing ONLY/ALL switch;
