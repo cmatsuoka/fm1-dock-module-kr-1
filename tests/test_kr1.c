@@ -36,6 +36,8 @@ static char text_buf[16384];
 static size_t text_len;
 static uint32_t blit_count, blit_w, blit_h;
 static uint32_t line_total, line_slanted;
+static int32_t line_x0, line_y0, line_x1, line_y1;
+static uint32_t full_fill;
 static uint32_t pixel_count;
 static uint8_t save_buf[256];
 static uint32_t save_len;
@@ -75,7 +77,9 @@ static void host_log_u32(const char *s, uint32_t v)
 
 static void host_fill(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
 {
-    (void)x; (void)y; (void)w; (void)h; (void)c;
+    (void)x; (void)y; (void)c;
+    if (w >= 240 && h >= 240)
+        full_fill = 1u;
 }
 
 static void host_text(int32_t x, int32_t y, int32_t w, uint32_t big,
@@ -98,10 +102,14 @@ static void host_cv_rect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
 static void host_cv_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1,
                          uint16_t c)
 {
-    (void)x0; (void)x1; (void)c;
+    (void)c;
     line_total++;
     if (y0 != y1)
         line_slanted++;
+    line_x0 = x0;
+    line_y0 = y0;
+    line_x1 = x1;
+    line_y1 = y1;
 }
 
 static void host_cv_pixel(int32_t x, int32_t y, uint16_t c)
@@ -194,6 +202,7 @@ static void capture_reset(void)
     text_buf[0] = 0;
     blit_count = blit_w = blit_h = 0u;
     line_total = line_slanted = pixel_count = 0u;
+    full_fill = 0u;
 }
 
 static int text_has(const char *needle)
@@ -837,6 +846,23 @@ static void test_focus_view(void)
           (unsigned)line_slanted);
     CHECK(text_has("TEMPO"), "tempo caption");
     CHECK(text_has("122 BPM"), "tempo value");
+
+    /* A further turn in the same view redraws only the pointer, and the
+     * pointer moves on each value change instead of at the next tick. */
+    {
+        int32_t px = line_x1, py = line_y1;
+
+        ui_encoder(HB_ENC_KNOB4, 1);
+        now_ms += 50u;
+        capture_reset();
+        hb_module.draw(0u);
+        CHECK(line_total == 1u, "pointer update drew %u lines",
+              (unsigned)line_total);
+        CHECK(!full_fill, "pointer update repainted the whole screen");
+        CHECK(line_x1 != px || line_y1 != py,
+              "pointer did not move on a value change");
+        CHECK(text_has("124 BPM"), "tempo value after pointer update");
+    }
 
     ui_encoder(HB_ENC_KNOB1, 1);
     now_ms += 50u;

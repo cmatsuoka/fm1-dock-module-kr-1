@@ -303,6 +303,10 @@ Turning a knob switches to a focused knob view. It draws the knob itself
 with its pointer and tick marks, a caption and the current value. The
 rhythm name, status line and beat lamps stay visible above it.
 
+The pointer follows the knob value continuously between tick marks. A value
+change erases and redraws only the pointer, not the whole view; the caption
+and value text are repainted only when their text changes.
+
 Large knobs are swing, tempo and master volume. Small knobs are the six
 instrument-group controls. The focus view preserves that size class so the
 user learns which control belongs to which physical group.

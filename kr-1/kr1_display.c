@@ -911,7 +911,7 @@ static void draw_presets(const kr1_settings_t *s, const kr1_snapshot_t *snap,
 #define FOCUS_R_LARGE 28
 #define FOCUS_R_SMALL 22
 
-static uint32_t c_focus, c_focus_group, c_focus_val, c_focus_raw, c_focus_page,
+static uint32_t c_focus, c_focus_group, c_focus_posx, c_focus_raw, c_focus_page,
                 c_focus_mode;
 static uint16_t note_ram[KR_NOTE_STRAIGHT_W * KR_NOTE_STRAIGHT_H > KR_NOTE_SWUNG_W * KR_NOTE_SWUNG_H
                          ? KR_NOTE_STRAIGHT_W * KR_NOTE_STRAIGHT_H
@@ -919,25 +919,97 @@ static uint16_t note_ram[KR_NOTE_STRAIGHT_W * KR_NOTE_STRAIGHT_H > KR_NOTE_SWUNG
 
 /* Twelve positions 30 degrees apart from 120 degrees (lower left) around the
  * top to 60 degrees (lower right); the bottommost (90 degrees) is omitted. */
+static const int16_t FOCUS_COS[11] = {
+    -16384, -28378, -32767, -28378, -16384, 0,
+    16384, 28378, 32767, 28378, 16384
+};
+static const int16_t FOCUS_SIN[11] = {
+    28378, 16384, 0, -16384, -28378, -32768,
+    -28378, -16384, 0, 16384, 28378
+};
+
 static void tick_pos(int32_t cx, int32_t cy, int32_t r, uint32_t i,
                      int32_t *x, int32_t *y)
 {
-    static const int16_t COS[11] = {
-        -16384, -28378, -32767, -28378, -16384, 0,
-        16384, 28378, 32767, 28378, 16384
-    };
-    static const int16_t SIN[11] = {
-        28378, 16384, 0, -16384, -28378, -32768,
-        -28378, -16384, 0, 16384, 28378
-    };
     if (i > 10u)
         i = 10u;
-    *x = cx + (int32_t)((int32_t)COS[i] * r / 32768);
-    *y = cy + (int32_t)((int32_t)SIN[i] * r / 32768);
+    *x = cx + (int32_t)((int32_t)FOCUS_COS[i] * r / 32768);
+    *y = cy + (int32_t)((int32_t)FOCUS_SIN[i] * r / 32768);
 }
 
-static void draw_knob(int32_t cx, int32_t cy, int32_t r, uint32_t pos,
-                      uint32_t large)
+/* The marker direction for a fractional tick position (Q8, 0 .. 10*256). The
+ * tick vectors are interpolated so the pointer moves on every knob change, not
+ * only when it reaches the next tick. */
+#define FOCUS_POS_SCALE 256u
+
+static void marker_dir(uint32_t posx, int32_t *ux, int32_t *uy)
+{
+    uint32_t i = posx / FOCUS_POS_SCALE;
+    int32_t f = (int32_t)(posx % FOCUS_POS_SCALE);
+
+    if (i >= 10u) {
+        *ux = FOCUS_COS[10];
+        *uy = FOCUS_SIN[10];
+        return;
+    }
+    *ux = (int32_t)FOCUS_COS[i] +
+          ((int32_t)FOCUS_COS[i + 1u] - (int32_t)FOCUS_COS[i]) * f /
+              (int32_t)FOCUS_POS_SCALE;
+    *uy = (int32_t)FOCUS_SIN[i] +
+          ((int32_t)FOCUS_SIN[i + 1u] - (int32_t)FOCUS_SIN[i]) * f /
+              (int32_t)FOCUS_POS_SCALE;
+}
+
+static void marker_ends(int32_t cx, int32_t cy, int32_t r, uint32_t posx,
+                        int32_t *x0, int32_t *y0, int32_t *x1, int32_t *y1)
+{
+    int32_t ux, uy;
+
+    marker_dir(posx, &ux, &uy);
+    *x0 = cx + (int32_t)(ux * 10 / 32768);
+    *y0 = cy + (int32_t)(uy * 10 / 32768);
+    *x1 = cx + (int32_t)(ux * (r - 7) / 32768);
+    *y1 = cy + (int32_t)(uy * (r - 7) / 32768);
+}
+
+/* The marker lies on the knob's solid face, so its bounding box can be erased
+ * with the face colour and redrawn alone instead of repainting the view. */
+static void marker_bounds(int32_t cx, int32_t cy, int32_t r, uint32_t posx,
+                          int32_t *bx, int32_t *by, int32_t *bw, int32_t *bh)
+{
+    int32_t x0, y0, x1, y1, minx, miny, maxx, maxy;
+
+    marker_ends(cx, cy, r, posx, &x0, &y0, &x1, &y1);
+    minx = x0 < x1 ? x0 : x1;
+    maxx = x0 > x1 ? x0 : x1;
+    miny = y0 < y1 ? y0 : y1;
+    maxy = y0 > y1 ? y0 : y1;
+    *bx = minx - 1;
+    *by = miny - 1;
+    *bw = maxx - minx + 3;                     /* one pixel line, inclusive ends */
+    *bh = maxy - miny + 3;
+}
+
+static void draw_marker(int32_t cx, int32_t cy, int32_t r, uint32_t posx)
+{
+    int32_t x0, y0, x1, y1, bx, by, bw, bh;
+
+    marker_ends(cx, cy, r, posx, &x0, &y0, &x1, &y1);
+    marker_bounds(cx, cy, r, posx, &bx, &by, &bw, &bh);
+    H->cv_begin(bw, bh, C_KEY);
+    H->cv_line(x0 - bx, y0 - by, x1 - bx, y1 - by, C_PRINT);
+    H->cv_blit(bx, by);
+}
+
+static void erase_marker(int32_t cx, int32_t cy, int32_t r, uint32_t posx)
+{
+    int32_t bx, by, bw, bh;
+
+    marker_bounds(cx, cy, r, posx, &bx, &by, &bw, &bh);
+    H->fill(bx, by, bw, bh, C_KEY);
+}
+
+static void draw_knob(int32_t cx, int32_t cy, int32_t r, uint32_t large)
 {
     uint32_t i, first, last;
     int32_t x0, y0, x1, y1;
@@ -953,10 +1025,6 @@ static void draw_knob(int32_t cx, int32_t cy, int32_t r, uint32_t pos,
     cv_disc(cx, cy, r, C_KEY_EDGE);
     cv_disc(cx, cy, r - 3, C_KEY);
     cv_disc(cx, cy, large ? 7 : 5, C_HILITE);
-    tick_pos(cx, cy, 10, pos, &x0, &y0);
-    tick_pos(cx, cy, r - 7, pos, &x1, &y1);
-    H->cv_line(x0, y0, x1, y1, C_ROW_A);
-    cv_disc(x1, y1, 2, C_PRINT);
 }
 
 static void blit_note(uint32_t swung, int32_t x, int32_t y)
@@ -1092,7 +1160,7 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     uint32_t large = kind != KR1_FOCUS_GROUP;
     int32_t r = large ? FOCUS_R_LARGE : FOCUS_R_SMALL;
     int32_t cy = large ? FOCUS_CY : FOCUS_CY_SMALL;
-    uint32_t pos = 0u;
+    uint32_t posx = 0u;
     uint32_t raw = 0u;
     uint32_t pct;
 
@@ -1101,54 +1169,68 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     switch (kind) {
     case KR1_FOCUS_TEMPO: {
         /* The panel's reverse-log taper, close enough for the pointer: ten
-         * steps from 38 to 380 BPM, the middle one at 120. */
+         * steps from 38 to 380 BPM, the middle one at 120. Interpolate within
+         * a step so the pointer moves on every BPM change. */
         static const uint16_t BPM_AT[11] = {
             38u, 48u, 60u, 76u, 95u, 120u, 151u, 190u, 239u, 300u, 380u
         };
+        uint32_t i = 0u, span, off;
+
         raw = s->tempo_bpm;
-        pos = 0u;
-        while (pos < 10u && s->tempo_bpm >= BPM_AT[pos + 1u])
-            pos++;
+        while (i < 10u && s->tempo_bpm >= BPM_AT[i + 1u])
+            i++;
+        if (i >= 10u) {
+            posx = 10u * FOCUS_POS_SCALE;
+        } else {
+            span = (uint32_t)BPM_AT[i + 1u] - BPM_AT[i];
+            off = s->tempo_bpm > BPM_AT[i]
+                      ? (uint32_t)s->tempo_bpm - BPM_AT[i] : 0u;
+            posx = i * FOCUS_POS_SCALE + off * FOCUS_POS_SCALE / span;
+        }
         break;
     }
     case KR1_FOCUS_SWING:
         raw = s->swing_pct;
-        pos = ((uint32_t)s->swing_pct * 10u + 50u) / 100u;
+        posx = (uint32_t)s->swing_pct * 10u * FOCUS_POS_SCALE / 100u;
         break;
     case KR1_FOCUS_MASTER:
         raw = s->master_pct;
-        pos = (uint32_t)s->master_pct * 10u / 100u;
+        posx = (uint32_t)s->master_pct * 10u * FOCUS_POS_SCALE / 100u;
         break;
     case KR1_FOCUS_GROUP:
         pct = s->fx_mode == 1u ? s->group_pan_pct[group]
                                : s->group_vol_pct[group];
         raw = pct;
-        pos = pct * 10u / 100u;
+        posx = pct * 10u * FOCUS_POS_SCALE / 100u;
         break;
     default:
         break;
     }
-    if (pos > 10u)
-        pos = 10u;
+    if (posx > 10u * FOCUS_POS_SCALE)
+        posx = 10u * FOCUS_POS_SCALE;
 
     if (full || !have_drawn || c_view != 3u || kind != c_focus ||
-        group != c_focus_group || pos != c_focus_val ||
-        page != c_focus_page || s->fx_mode != c_focus_mode ||
-        running != c_running) {
+        group != c_focus_group || page != c_focus_page ||
+        s->fx_mode != c_focus_mode || running != c_running) {
         H->fill(0, 0, 240, 240, C_PANEL);
         draw_beat_lamps(running, beat);
         draw_name(selected_group(s), variation_index(s->rhythm));
         draw_status(s, running);
         H->cv_begin(240, 96, C_PANEL);
-        draw_knob(FOCUS_CX, cy - FOCUS_CANVAS_Y, r, pos, large);
+        draw_knob(FOCUS_CX, cy - FOCUS_CANVAS_Y, r, large);
         H->cv_blit(0, FOCUS_CANVAS_Y);
+        draw_marker(FOCUS_CX, cy, r, posx);
         draw_focus_labels(kind, group, s->fx_mode, cy, (uint32_t)r);
         draw_focus_value(kind, s, group);
         have_drawn = 1u;
     } else {
         update_beat_lamps(running, beat);
-        /* pos is quantized, so several detents share a pointer position; the
-         * text still changes. Repaint status/value when the raw value moves. */
+        /* Redraw just the pointer as the value moves, and repaint the status
+         * and value text when the raw value changes. */
+        if (posx != c_focus_posx) {
+            erase_marker(FOCUS_CX, cy, r, c_focus_posx);
+            draw_marker(FOCUS_CX, cy, r, posx);
+        }
         if (raw != c_focus_raw) {
             if (kind == KR1_FOCUS_TEMPO || kind == KR1_FOCUS_SWING)
                 draw_status(s, running);
@@ -1159,7 +1241,7 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     c_view = 3u;
     c_focus = kind;
     c_focus_group = group;
-    c_focus_val = pos;
+    c_focus_posx = posx;
     c_focus_raw = raw;
     c_focus_page = page;
     c_focus_mode = s->fx_mode;
