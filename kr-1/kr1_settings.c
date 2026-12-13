@@ -30,11 +30,9 @@ uint32_t kr1_swing_display_pct(uint32_t pct)
     if (index + 1u < 17u) {
         uint32_t next = SWING_DISPLACEMENT[index + 1u];
 
-        displacement += (uint32_t)(
-            ((uint64_t)(next - displacement) * fraction + 32768u) / 65536u);
+        displacement += ((next - displacement) * fraction + 32768u) / 65536u;
     }
-    return (uint32_t)((((uint64_t)65536u + displacement) * 100u + 65536u) /
-                      131072u);
+    return ((65536u + displacement) * 100u + 65536u) / 131072u;
 }
 
 void kr1_settings_defaults(kr1_settings_t *s)

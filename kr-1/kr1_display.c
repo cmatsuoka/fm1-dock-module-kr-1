@@ -61,8 +61,38 @@ static uint32_t c_top_valid, c_top_group, c_top_var, c_top_running, c_top_beat,
 static uint32_t c_menu_sel, c_midi_on, c_midi_sync, c_midi_ch;
 static uint32_t c_detail_group, c_presets_index;
 static uint32_t c_page, c_fx_mode, c_save_notice;
-static uint32_t c_gv0, c_gv1, c_gv2, c_gv3, c_gv4, c_gv5;
-static uint32_t c_gp0, c_gp1, c_gp2, c_gp3, c_gp4, c_gp5;
+static uint32_t c_gv[6], c_gp[6];
+
+static void sync_common(const kr1_settings_t *s, uint32_t group, uint32_t vi,
+                        uint32_t running, uint32_t beat, uint32_t page)
+{
+    uint32_t i;
+
+    c_group = group;
+    c_var = vi;
+    c_running = running;
+    c_beat = beat;
+    c_tempo = s->tempo_bpm;
+    c_swing = s->swing_pct;
+    c_ext = (s->midi_on && s->midi_sync) ? 1u : 0u;
+    c_page = page;
+    c_fx_mode = s->fx_mode;
+    c_mode = s->swing_mode;
+    for (i = 0u; i < 6u; i++) {
+        c_gv[i] = s->group_vol_pct[i];
+        c_gp[i] = s->group_pan_pct[i];
+    }
+}
+
+static uint32_t groups_changed(const kr1_settings_t *s)
+{
+    uint32_t i;
+
+    for (i = 0u; i < 6u; i++)
+        if (s->group_vol_pct[i] != c_gv[i] || s->group_pan_pct[i] != c_gp[i])
+            return 1u;
+    return 0u;
+}
 
 static const char *const GROUP_NAME[16][3] = {
     { "WALTZ", "JAZZ WALTZ", "ROCK WALTZ" },
@@ -341,10 +371,8 @@ static void update_beat_lamps(uint32_t running, uint32_t beat)
 
 static void draw_name(uint32_t group, uint32_t vi)
 {
-    char buf[40];
     const char *name = GROUP_NAME[group][vi < 3u ? vi : 0u];
     uint32_t col = row_colour(vi);
-    int32_t tw;
 
     H->fill(0, 24, 240, 30, C_PANEL);
     if (group >= 16u) {
@@ -353,28 +381,7 @@ static void draw_name(uint32_t group, uint32_t vi)
         text_strip(0, 31, 240, 0, "(none)", C_DIM, C_PANEL, 1);
         return;
     }
-    s_copy(buf, name);
-    tw = font_text_w(&kr1_font_display, buf);
-    if (tw <= 232) {
-        font_strip(0, 27, 240, &kr1_font_display, buf, (uint16_t)col,
-                   C_PANEL, 1);
-    } else {
-        /* Two-line fallback for a name that does not fit one line. */
-        char a[40], b[40];
-        uint32_t n = s_len(buf), split = n / 2u, i;
-        while (split > 0u && buf[split] != ' ')
-            split--;
-        if (split == 0u)
-            split = n / 2u;
-        for (i = 0; i < split; i++)
-            a[i] = buf[i];
-        a[split] = 0;
-        for (i = split; buf[i] == ' '; i++)
-            ;
-        s_copy(b, buf + i);
-        text_strip(0, 24, 240, 0, a, (uint16_t)col, C_PANEL, 1);
-        text_strip(0, 38, 240, 0, b, (uint16_t)col, C_PANEL, 1);
-    }
+    font_strip(0, 27, 240, &kr1_font_display, name, (uint16_t)col, C_PANEL, 1);
 }
 
 static void draw_status(const kr1_settings_t *s, uint32_t running)
@@ -688,13 +695,7 @@ static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
         if (running != c_running || tempo != c_tempo ||
             swing != c_swing || mode != c_mode || ext != c_ext)
             draw_status(s, running);
-        if (page != c_page || s->fx_mode != c_fx_mode ||
-            s->group_vol_pct[0] != c_gv0 || s->group_vol_pct[1] != c_gv1 ||
-            s->group_vol_pct[2] != c_gv2 || s->group_vol_pct[3] != c_gv3 ||
-            s->group_vol_pct[4] != c_gv4 || s->group_vol_pct[5] != c_gv5 ||
-            s->group_pan_pct[0] != c_gp0 || s->group_pan_pct[1] != c_gp1 ||
-            s->group_pan_pct[2] != c_gp2 || s->group_pan_pct[3] != c_gp3 ||
-            s->group_pan_pct[4] != c_gp4 || s->group_pan_pct[5] != c_gp5) {
+        if (page != c_page || s->fx_mode != c_fx_mode || groups_changed(s)) {
             if (page != 0u)
                 draw_mixer(s, page);
             else
@@ -705,29 +706,8 @@ static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
 
     top_remember(s, group, vi, running, beat);
     c_view = 0u;
-    c_group = group;
-    c_var = vi;
-    c_running = running;
-    c_beat = beat;
-    c_tempo = tempo;
-    c_swing = swing;
-    c_ext = ext;
-    c_page = page;
-    c_fx_mode = s->fx_mode;
-    c_gv0 = s->group_vol_pct[0];
-    c_gv1 = s->group_vol_pct[1];
-    c_gv2 = s->group_vol_pct[2];
-    c_gv3 = s->group_vol_pct[3];
-    c_gv4 = s->group_vol_pct[4];
-    c_gv5 = s->group_vol_pct[5];
-    c_gp0 = s->group_pan_pct[0];
-    c_gp1 = s->group_pan_pct[1];
-    c_gp2 = s->group_pan_pct[2];
-    c_gp3 = s->group_pan_pct[3];
-    c_gp4 = s->group_pan_pct[4];
-    c_gp5 = s->group_pan_pct[5];
-    c_mode = mode;
     c_lamps = lamps;
+    sync_common(s, group, vi, running, beat, page);
 }
 
 /* ---- key detail view ---------------------------------------------------- */
@@ -823,28 +803,7 @@ static void draw_detail(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     top_remember(s, group, vi, running, beat);
     c_view = 1u;
     c_detail_group = detail_group;
-    c_group = group;
-    c_var = vi;
-    c_running = running;
-    c_beat = beat;
-    c_tempo = tempo;
-    c_swing = swing;
-    c_ext = ext;
-    c_page = page;
-    c_fx_mode = s->fx_mode;
-    c_gv0 = s->group_vol_pct[0];
-    c_gv1 = s->group_vol_pct[1];
-    c_gv2 = s->group_vol_pct[2];
-    c_gv3 = s->group_vol_pct[3];
-    c_gv4 = s->group_vol_pct[4];
-    c_gv5 = s->group_vol_pct[5];
-    c_gp0 = s->group_pan_pct[0];
-    c_gp1 = s->group_pan_pct[1];
-    c_gp2 = s->group_pan_pct[2];
-    c_gp3 = s->group_pan_pct[3];
-    c_gp4 = s->group_pan_pct[4];
-    c_gp5 = s->group_pan_pct[5];
-    c_mode = mode;
+    sync_common(s, group, vi, running, beat, page);
 }
 
 /* ---- PRESETS browse overlay --------------------------------------------- */
@@ -1306,14 +1265,8 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     c_focus_raw = raw;
     c_focus_page = page;
     c_focus_mode = s->fx_mode;
-    c_group = selected_group(s);
-    c_var = variation_index(s->rhythm);
-    c_running = running;
-    c_beat = beat;
-    c_tempo = s->tempo_bpm;
-    c_swing = s->swing_pct;
-    c_mode = s->swing_mode;
-    c_ext = top_ext(s);
+    sync_common(s, selected_group(s), variation_index(s->rhythm), running, beat,
+                page);
 }
 
 /* ---- GLOBAL / MIDI menu ------------------------------------------------- */
