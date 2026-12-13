@@ -278,14 +278,14 @@ static void update_key_leds(uint32_t force)
  * again rather than trusting the cache. */
 static void update_control_leds(uint32_t force)
 {
-    uint32_t var = cur_variation();
+    uint32_t var = abc_latch;
     uint32_t mode = set.swing_mode == KRYPTON_SWING_ALL_RHYTHMS ? 1u : 0u;
     uint32_t i;
 
     if (force || var != led_variation) {
         for (i = 0u; i < 3u; i++)
             H->led(HB_LED_KEY(ABC_KEY[i]),
-                   var == ABC_VARIATION[i] ? 1u : 0u);
+                   (var & ABC_VARIATION[i]) ? 1u : 0u);
         led_variation = var;
     }
     if (force || mode != led_swing_mode) {
@@ -734,8 +734,9 @@ static void abc_press(uint32_t i)
     uint32_t bit = 1u << i;
 
     /* A fresh gesture on an unlatched bank replaces the selected banks;
-     * pressing an already latched bank keeps the others so a long press can
-     * release just that one. A bank added while another is held is a chord. */
+     * pressing an already latched bank keeps the others while it is held, so
+     * a long press can release just that one. A bank added while another is
+     * held is a chord. */
     if (abc_down == 0u) {
         abc_chord = 0u;
         if (!(abc_latch & bit))
@@ -768,17 +769,17 @@ static void abc_up(uint32_t i)
     abc_down &= ~bit;
     held = H->ms() - abc_down_ms[i];
     /* A short release keeps every bank of the gesture, so the result does not
-     * depend on release order. A lone short press on an unlatched bank selects
-     * it; a short press on an already latched bank is ignored. A lone long
-     * press releases a bank that was already latched when it went down
-     * (poll_long_press); a long press during a chord does not unselect, so
-     * holding several keys at once never clears the selection. */
+     * depend on the release order. A lone short press on an unlatched bank
+     * selects it; a short press on one bank of a multi-bank selection isolates
+     * it. A lone long press releases a bank that was already latched when it
+     * went down (poll_long_press); a long press during a chord does not
+     * unselect, so holding several keys at once never clears the selection. */
     if (abc_long_fired & bit) {
         abc_long_fired &= ~bit;
     } else if (held >= KR1_KEY_HOLD_MS && !abc_chord) {
         if (abc_prelatched & bit)
             abc_latch &= ~bit;
-    } else if (!abc_chord && !(abc_prelatched & bit)) {
+    } else if (!abc_chord) {
         abc_latch = bit;
     }
     abc_prelatched &= ~bit;
@@ -860,9 +861,9 @@ static void key_down(uint32_t id)
         uint16_t bit = (uint16_t)(1u << (uint32_t)g);
 
         /* A fresh gesture on an unlatched key replaces the selection; pressing
-         * a key that is already latched keeps the rest so a long press can
-         * release just that one. A key added while another is held makes the
-         * gesture a chord. */
+         * a key that is already latched keeps the rest while it is held so a
+         * long press can release just that one. A key added while another is
+         * held makes the gesture a chord. */
         if (key_mask == 0u) {
             group_chord = 0u;
             if (!(group_latch & bit))
@@ -909,8 +910,8 @@ static void key_up(uint32_t id)
     key_mask &= (uint16_t)~bit;
     /* A short release keeps the key latched, so a chord stays selected after
      * the fingers are gone. A lone short press on an unlatched key selects it;
-     * a short press on an already latched key is ignored. A lone long press
-     * releases a key that was already latched when it went down
+     * a short press on one key of a multi-key selection isolates it. A lone
+     * long press releases a key that was already latched when it went down
      * (poll_long_press); the other latched keys stay selected. A long press
      * during a chord does not unselect, so holding several keys at once never
      * clears the selection. */
@@ -919,7 +920,7 @@ static void key_up(uint32_t id)
     } else if (H->ms() - group_down_ms[g] >= KR1_KEY_HOLD_MS && !group_chord) {
         if (group_prelatched & bit)
             group_latch &= (uint16_t)~bit;
-    } else if (!group_chord && !(group_prelatched & bit)) {
+    } else if (!group_chord) {
         group_latch = bit;
     }
     group_prelatched &= (uint16_t)~bit;
@@ -1234,6 +1235,7 @@ static void draw(uint32_t full)
     ui_view.presets_index = presets_index;
     ui_view.focus_kind = focus_kind;
     ui_view.focus_group = focus_group;
+    ui_view.variation_buttons = abc_latch;
     ui_view.menu_active = menu_active;
     ui_view.menu_sel = menu_sel;
     ui_view.save_notice = save_notice_on;

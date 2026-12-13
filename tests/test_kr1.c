@@ -610,8 +610,7 @@ static void test_group_masks(void)
         CHECK(led_state[HB_LED_KEY(GROUP_KEY[k])] == 0u,
               "group %u LED lit with no selection", (unsigned)k);
 
-    /* 5 and 7 pressed as a chord stay selected; a short press on the already
-     * latched 5 is ignored, so the chord stays. */
+    /* 5 and 7 pressed as a chord stay selected after both are released. */
     ui_key_down(GROUP_KEY[5]);
     ui_key_down(GROUP_KEY[7]);
     ui_key_up(GROUP_KEY[5]);
@@ -634,13 +633,14 @@ static void test_group_masks(void)
     CHECK(s.group_buttons == (uint16_t)((1u << 5) | (1u << 7)),
           "chord long release changed mask to %04x", (unsigned)s.group_buttons);
 
+    /* A short press on one key of a multi-key selection isolates it. */
     ui_key_down(GROUP_KEY[5]);
     ui_key_up(GROUP_KEY[5]);
     drain_block();
     take_snapshot(&s);
-    CHECK(s.group == 7u, "short latched 5 press gave group %u",
+    CHECK(s.group == 5u, "short latched 5 press gave group %u",
           (unsigned)s.group);
-    CHECK(s.group_buttons == (uint16_t)((1u << 5) | (1u << 7)),
+    CHECK(s.group_buttons == (uint16_t)(1u << 5),
           "short latched 5 press left mask %04x", (unsigned)s.group_buttons);
     hb_module.release();
 }
@@ -683,15 +683,27 @@ static void test_abc(void)
     take_snapshot(&s);
     CHECK(s.variation == KRYPTON_VARIATION_C, "A/C chord gave %u",
           (unsigned)s.variation);
+    hb_module.draw(1);
+    CHECK(led_state[HB_LED_KEY(ABC_KEY[0])] == 1u,
+          "A not lit in an A/C chord");
+    CHECK(led_state[HB_LED_KEY(ABC_KEY[2])] == 1u,
+          "C not lit in an A/C chord");
 
-    /* A short press on the already latched A is ignored, so the A/C union
-     * stays and keeps resolving to C. */
+    /* A short press on one bank of a multi-bank selection isolates it. */
     ui_key_down(ABC_KEY[0]);
     ui_key_up(ABC_KEY[0]);
     drain_block();
     take_snapshot(&s);
-    CHECK(s.variation == KRYPTON_VARIATION_C,
+    CHECK(s.variation == KRYPTON_VARIATION_A,
           "short latched A press gave %u", (unsigned)s.variation);
+    CHECK(s.variation_buttons == KRYPTON_VARIATION_A,
+          "short latched A press left mask %02x",
+          (unsigned)s.variation_buttons);
+    hb_module.draw(1);
+    CHECK(led_state[HB_LED_KEY(ABC_KEY[0])] == 1u,
+          "A not lit after isolation");
+    CHECK(led_state[HB_LED_KEY(ABC_KEY[2])] == 0u,
+          "C still lit after isolation");
 
     module_init();                     /* a chord long press keeps every bank */
     ui_key_down(ABC_KEY[0]);

@@ -118,7 +118,7 @@ Hard buttons:
 `SELECT` and `ALGORITHM` are encoders, not buttons. `KNOB1..4` and `PRESETS`
 are the other encoders.
 
-The selected rhythm's white key, the selected A/B/C black key and the active
+The selected rhythm's white key, each latched A/B/C black key and the active
 swing black key stay lit as state indicators, whether the transport runs or
 not. While running, held rhythm keys light from the asserted mask.
 
@@ -228,8 +228,8 @@ STOP   120 BPM   SWING 67%   ONLY
 - The 16 white keys map to groups 1..16, left to right.
 - Key-down adds the group to the asserted mask. A short release latches it, so
   keys pressed together stay selected together. A short press on a key that is
-  already selected is ignored; only a long press changes an already latched
-  key.
+  already selected alone is ignored; with several keys selected it isolates
+  that key. Only a long press changes an already latched key otherwise.
 - A long press (hold past 1500 ms) on a latched rhythm key releases just that
   key as soon as the threshold is reached, while the key is still held. This
   lets the user clear the selection key by key, down to no button held. A long
@@ -248,11 +248,13 @@ STOP   120 BPM   SWING 67%   ONLY
   the variation falls to `KRYPTON_VARIATION_NONE` (the group's intro/fill loop)
   when none remain. A long press on a bank that was not already selected acts
   like a short press. A long press during a chord does not unselect. A short
-  press on a bank that is already selected is ignored.
-- Multiple A/B/C masks may be passed as a union; show the resolved variation,
-  not the raw mask. A bank that was not already selected latches on key-down, so
-  the variation updates without waiting for a release. A short press latches the
-  gesture's banks, so the result does not depend on the release order.
+  press on a bank that is already selected alone is ignored; with several banks
+  latched it isolates that bank.
+- Multiple A/B/C masks may be passed as a union; show the resolved variation
+  in the rhythm name, not the raw mask, and outline every latched A/B/C button.
+  A bank that was not already selected latches on key-down, so the variation
+  updates without waiting for a release. A short press latches the gesture's
+  banks, so the result does not depend on the release order.
 - `PRESETS` sets group and variation. Pressing a white key afterwards changes
   only the group and keeps the current variation.
 - The black keys C#4 (`OP4`) and D#4 (`OP5`) are the swing ONLY/ALL switch;

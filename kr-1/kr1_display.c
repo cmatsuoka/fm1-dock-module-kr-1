@@ -58,6 +58,7 @@ static uint32_t have_drawn;
 static uint32_t c_view;                         /* 0 idle, 1 detail, 2 presets, 3 focus, 4 menu */
 static uint32_t c_group, c_var, c_running, c_beat, c_tempo, c_swing, c_mode, c_lamps;
 static uint32_t c_ext;
+static uint32_t c_variation_buttons;
 static uint32_t c_top_valid, c_top_group, c_top_var, c_top_running, c_top_beat,
                 c_top_tempo, c_top_swing, c_top_mode, c_top_ext;
 static uint32_t c_menu_sel, c_midi_on, c_midi_sync, c_midi_ch;
@@ -530,23 +531,23 @@ static void erase_abc_highlight(uint32_t c, int32_t y)
     H->fill(x + 31, yy + 1, 1, 22, ABC_BTN[c]);
 }
 
-static void draw_abc_strip(uint32_t vi, int32_t y)
+static void draw_abc_strip(uint32_t buttons, int32_t y)
 {
     uint32_t c;
 
-    for (c = 0; c < 3u; c++) {
+    for (c = 0u; c < 3u; c++) {
         int32_t x = 200, yy = y + (int32_t)c * 28;
         char t[2];
         H->fill(x, yy, 32, 24, ABC_BTN[c]);
         t[0] = (char)('A' + (int32_t)c);
         t[1] = 0;
         text_strip_bold(x, yy + 4, 32, 0, t, C_KEY, ABC_BTN[c], 1);
-        if (vi == c)
+        if (buttons & (1u << c))
             draw_abc_highlight(c, y);
     }
 }
 
-static void draw_keys(uint32_t group, uint32_t vi)
+static void draw_keys(uint32_t group, uint32_t vi, uint32_t buttons)
 {
     uint32_t c;
     uint16_t outline = row_colour(vi);
@@ -561,17 +562,22 @@ static void draw_keys(uint32_t group, uint32_t vi)
     }
 
     H->fill(196, 90, 44, 92, C_PANEL);
-    draw_abc_strip(vi, ABC_STRIP_Y);
+    draw_abc_strip(buttons, ABC_STRIP_Y);
 }
 
-static void move_abc_highlight(uint32_t from, uint32_t to)
+static void sync_abc_highlights(uint32_t from, uint32_t to)
 {
-    if (from == to)
-        return;
-    if (from < 3u)
-        erase_abc_highlight(from, ABC_STRIP_Y);
-    if (to < 3u)
-        draw_abc_highlight(to, ABC_STRIP_Y);
+    uint32_t c;
+
+    for (c = 0u; c < 3u; c++) {
+        uint32_t bit = 1u << c;
+        if ((from & bit) == (to & bit))
+            continue;
+        if (from & bit)
+            erase_abc_highlight(c, ABC_STRIP_Y);
+        else
+            draw_abc_highlight(c, ABC_STRIP_Y);
+    }
 }
 
 static void update_group_outline(uint32_t group, uint32_t vi)
@@ -706,19 +712,19 @@ static void draw_mixer(const kr1_settings_t *s, uint32_t page)
 }
 
 static void draw_idle_full(const kr1_settings_t *s, uint32_t page, uint32_t group,
-                           uint32_t vi, uint32_t running, uint32_t beat,
-                           uint32_t lamps, uint32_t full)
+                           uint32_t vi, uint32_t buttons, uint32_t running,
+                           uint32_t beat, uint32_t lamps, uint32_t full)
 {
     paint_top(s, group, vi, running, beat, full);
     if (page != 0u)
         draw_mixer(s, page);
     else
-        draw_keys(group, vi);
+        draw_keys(group, vi, buttons);
     draw_bottom(running, s->swing_mode, lamps);
 }
 
 static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
-                      uint32_t page, uint32_t full)
+                      uint32_t page, uint32_t buttons, uint32_t full)
 {
     uint32_t group = selected_group(s);
     uint32_t vi = variation_index(s->rhythm);
@@ -731,20 +737,24 @@ static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     uint32_t lamps = snap->lamps;
 
     if (full || !have_drawn || c_view != 0u) {
-        draw_idle_full(s, page, group, vi, running, beat, lamps, full);
+        draw_idle_full(s, page, group, vi, buttons, running, beat, lamps,
+                       full);
         have_drawn = 1u;
     } else {
         update_beat_lamps(running, beat);
         if (group != c_group) {
             draw_name(group, vi);
             if (page == 0u)
-                draw_keys(group, vi);
-        } else if (vi != c_var) {
-            draw_name(group, vi);
-            if (page == 0u && page == c_page) {
-                update_group_outline(group, vi);
-                move_abc_highlight(c_var, vi);
+                draw_keys(group, vi, buttons);
+        } else {
+            if (vi != c_var) {
+                draw_name(group, vi);
+                if (page == 0u && page == c_page)
+                    update_group_outline(group, vi);
             }
+            if (page == 0u && page == c_page &&
+                buttons != c_variation_buttons)
+                sync_abc_highlights(c_variation_buttons, buttons);
         }
         if (running != c_running || tempo != c_tempo ||
             swing != c_swing || mode != c_mode || ext != c_ext)
@@ -753,7 +763,7 @@ static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
             if (page != 0u)
                 draw_mixer(s, page);
             else
-                draw_keys(group, vi);
+                draw_keys(group, vi, buttons);
         }
         update_bottom(running, mode, lamps);
     }
@@ -761,6 +771,7 @@ static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     top_remember(s, group, vi, running, beat);
     c_view = 0u;
     c_lamps = lamps;
+    c_variation_buttons = buttons;
     sync_common(s, group, vi, running, beat, page);
 }
 
@@ -781,7 +792,7 @@ static void draw_big_key(int32_t x, int32_t y, int32_t w)
     rim_arcs(cx, cy, r, C_KEY_SHADOW, C_KEY_EDGE);
 }
 
-static void draw_detail_art(uint32_t group, uint32_t vi)
+static void draw_detail_art(uint32_t group, uint32_t vi, uint32_t buttons)
 {
     static const int32_t UPPER_ROWS[3] = { 82, 102, 122 };
     static const int32_t LOWER_ROWS[3] = { 162, 182, 202 };
@@ -803,7 +814,7 @@ static void draw_detail_art(uint32_t group, uint32_t vi)
     }
 
     draw_big_key(92, key_y, 56);
-    draw_abc_strip(vi, ABC_STRIP_Y);
+    draw_abc_strip(buttons, ABC_STRIP_Y);
 
     for (i = 0; i < 3; i++) {
         int32_t yy = rows[i];
@@ -829,7 +840,8 @@ static void draw_detail_art(uint32_t group, uint32_t vi)
 }
 
 static void draw_detail(const kr1_settings_t *s, const kr1_snapshot_t *snap,
-                        uint32_t page, uint32_t detail_group, uint32_t full)
+                        uint32_t page, uint32_t detail_group,
+                        uint32_t buttons, uint32_t full)
 {
     uint32_t group = selected_group(s);
     uint32_t vi = variation_index(s->rhythm);
@@ -845,10 +857,11 @@ static void draw_detail(const kr1_settings_t *s, const kr1_snapshot_t *snap,
 
     if (full || !have_drawn || c_view != 1u ||
         detail_group != c_detail_group || group != c_group ||
-        vi != c_var || running != c_running || tempo != c_tempo ||
+        vi != c_var || buttons != c_variation_buttons ||
+        running != c_running || tempo != c_tempo ||
         swing != c_swing || mode != c_mode || ext != c_ext) {
         paint_top(s, group, vi, running, beat, full);
-        draw_detail_art(detail_group, vi);
+        draw_detail_art(detail_group, vi, buttons);
         have_drawn = 1u;
     } else {
         update_beat_lamps(running, beat);
@@ -857,6 +870,7 @@ static void draw_detail(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     top_remember(s, group, vi, running, beat);
     c_view = 1u;
     c_detail_group = detail_group;
+    c_variation_buttons = buttons;
     sync_common(s, group, vi, running, beat, page);
 }
 
@@ -1438,12 +1452,13 @@ void kr1_display_draw(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     else if (view->presets_active)
         draw_presets(s, snap, view->presets_index, full);
     else if (view->detail_active)
-        draw_detail(s, snap, view->page, view->detail_group, full);
+        draw_detail(s, snap, view->page, view->detail_group,
+                    view->variation_buttons, full);
     else if (view->focus_kind != KR1_FOCUS_NONE)
         draw_focus(s, snap, view->page, view->focus_kind,
                    view->focus_group, full);
     else
-        draw_idle(s, snap, view->page, full);
+        draw_idle(s, snap, view->page, view->variation_buttons, full);
     if (notice && (full || notice_changed || c_view != view_before))
         draw_save_notice();
     c_save_notice = notice;
