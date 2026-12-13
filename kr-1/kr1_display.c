@@ -696,7 +696,6 @@ static void draw_mixer(const kr1_settings_t *s, uint32_t page)
             }
         } else {
             s_uint(v, pct);
-            s_add(v, "%");
         }
         vw = font_text_w(&kr1_font_display, v);
         font_strip(x + (77 - vw) / 2, 134, vw, &kr1_font_display, v, C_PRINT,
@@ -1213,7 +1212,6 @@ static void draw_focus_value(uint32_t kind, const kr1_settings_t *s,
         }
     } else {
         s_uint(t, pct);
-        s_add(t, "%");
     }
     font_strip(0, 168, 240, &kr1_font_display, t, C_PRINT, C_PANEL, 1);
     text_strip_heavy(0, 192, 240, s->fx_mode == 1u ? "INSTRUMENTS PAN"
