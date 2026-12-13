@@ -56,9 +56,9 @@ typedef struct kr1_settings {
     uint8_t midi_ch;                            /* 1..16 note channel (default 10) */
 } kr1_settings_t;
 
-/* The stored values are knob positions in percent, matching the kr79 panel.
- * Swing and pan are linear; the master and group volumes use the same tapers
- * the kr79 UI applies, so the defaults sound the same on both machines. */
+/* The stored values are knob positions in percent. Swing and pan are linear;
+ * the group volumes use the kr79 taper. The master is linear over a 0..2x
+ * range, so half travel is unity. */
 
 /* 0..100 percent to Q16, rounded down; 100 is exactly 1.0. */
 static inline int32_t kr1_pct_q16(uint32_t pct)
@@ -78,12 +78,13 @@ static inline int32_t kr1_swing_q16(uint32_t pct)
  * follows libkrypton's reverse-log taper, not the linear knob position. */
 uint32_t kr1_swing_display_pct(uint32_t pct);
 
-/* Master knob position -> master Q16 (kr79's masterFromKnob: 0..4x, then the
- * engine clamps to its 2x maximum). */
+/* Master knob position -> master Q16, linear from 0 to 2x across the travel,
+ * so half travel is unity and the knob points up at the 1.00 default. */
 static inline int32_t kr1_master_q16(uint32_t pct)
 {
-    int32_t v = (int32_t)((pct * 4u * 65536u + 50u) / 100u);
-    return v > 2 * 65536 ? 2 * 65536 : v;
+    if (pct > 100u)
+        pct = 100u;
+    return (int32_t)((pct * 2u * 65536u + 50u) / 100u);
 }
 
 /* Group volume knob position -> gain Q16 (kr79's groupGainFromKnob: the

@@ -331,7 +331,8 @@ detent, or immediately on a key or button press.
 ### Captions and values
 
 - Large knobs: a bold host 16 px caption (`TEMPO`, `SWING`, `MASTER`) above
-  a 20 px bold display value (`120 BPM`, `67%`, `2.00`).
+  a 20 px bold display value (`120 BPM`, `67%`, `1.00`). The master value runs
+  from 0.00 to 2.00 across the knob travel.
 - Group knobs: the 20 px bold value (`72%`, `C`, `L30`/`R30`) above the bold
   header `INSTRUMENTS VOLUME` or `INSTRUMENTS PAN`, with a dim host 16 px
   line naming the group, for example `HI-HAT - VOLUME` or
@@ -363,11 +364,11 @@ pages. `KNOB4` is the tempo on every page; on MAIN `KNOB1` is swing,
 `KNOB2` master volume and `KNOB3` is spare.
 
 The defaults match the kr79 panel: swing and master at half travel (the
-classic 2:1 cadence, shown as 67% swing, and the 2.00 master balance point),
-group-volume knobs at 72% of travel (kr79's `groupGainFromKnob(0.72)`, just
-over unity) and centre pan (50%). The FX mode and the twelve group values
-are part of the settings record. The mixer page is a session view: the
-module always starts on MAIN.
+classic 2:1 cadence, shown as 67% swing, and the 1.00 master level with the
+knob pointing up), group-volume knobs at 72% of travel (kr79's
+`groupGainFromKnob(0.72)`, just over unity) and centre pan (50%). The FX mode
+and the twelve group values are part of the settings record. The mixer page is
+a session view: the module always starts on MAIN.
 
 ## GLOBAL menu (MIDI)
 

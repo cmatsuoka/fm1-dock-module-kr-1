@@ -329,8 +329,8 @@ static void test_defaults(void)
           (unsigned)s.group_pan_pct[0]);
     CHECK(s.rhythm == KRYPTON_RHYTHM_ROCK_1, "default rhythm");
 
-    /* The kr79 defaults: 0.5 swing (2:1), master 2.0, group volume
-     * groupGainFromKnob(0.72), centre pan. */
+    /* The kr79 defaults: 0.5 swing (2:1), master 1.0 at half travel, group
+     * volume groupGainFromKnob(0.72), centre pan. */
     CHECK(kr1_swing_q16(50u) == 32768, "swing half travel %d",
           (int)kr1_swing_q16(50u));
     CHECK(kr1_swing_display_pct(0u) == 50u, "straight swing reads %u%%",
@@ -339,9 +339,9 @@ static void test_defaults(void)
           (unsigned)kr1_swing_display_pct(50u));
     CHECK(kr1_swing_display_pct(100u) == 71u, "max swing reads %u%%",
           (unsigned)kr1_swing_display_pct(100u));
-    CHECK(kr1_master_q16(50u) == 131072, "master half travel %d",
+    CHECK(kr1_master_q16(50u) == 65536, "master half travel %d",
           (int)kr1_master_q16(50u));
-    CHECK(kr1_master_q16(100u) == 131072, "master clamps at 2.0");
+    CHECK(kr1_master_q16(100u) == 131072, "master full travel is 2.0");
     CHECK(kr1_group_volume_q16(72u) == 67948, "group volume 0.72 %d",
           (int)kr1_group_volume_q16(72u));
     CHECK(kr1_group_volume_q16(100u) == 131072, "group volume full");
