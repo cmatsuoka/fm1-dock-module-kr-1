@@ -106,8 +106,8 @@ Hard buttons:
 
 | Button | Action |
 |---|---|
-| `PLAY` | Start or stop the selected rhythm |
-| `SEQ` | Intro/fill; a press while stopped also starts the transport |
+| `PLAY` | Start or stop the selected rhythm; under `SYNC = EXT` it arms a start that plays the main pattern (see the GLOBAL menu) |
+| `SEQ` | Intro/fill; a press while stopped also starts the transport. Under `SYNC = EXT` a stopped press arms a start that plays the intro |
 | `SEL` | Cycle the pages: MAIN -> VOL 1 -> VOL 2 -> MAIN |
 | `FX` | On a volume page, cycle VOLUME -> PAN; no action on MAIN |
 | `HOME` | Return to MAIN from a view; close the GLOBAL menu. A 1.5 s hold alone opens the host's module picker |
@@ -142,9 +142,12 @@ On a mixer page (`VOL 1`/`VOL 2`): `SEL` is lit (a non-MAIN page is open),
 as on MAIN.
 
 In the GLOBAL menu: `GLO` is lit (the open view's own button), `HOME`,
-`SEL` and `PLAY` glow (`SEL` changes the value, `PLAY` toggles the
-transport and leaves the menu open), and the other button LEDs are off.
-`PLAY` is lit while the transport is running.
+`SEL` and `PLAY` glow (`SEL` changes the value, `PLAY` starts/stops, or arms
+under `SYNC = EXT`, and leaves the menu open), and the other button LEDs are
+off. `PLAY` is lit while the transport is running. Under `SYNC = EXT` the
+arming button blinks while stopped and waiting for a MIDI start: `PLAY` alone
+when armed with `PLAY`, both `PLAY` and `SEQ` when armed with `SEQ`. The arm
+survives the clock's stop, so the machine keeps following the DAW's transport.
 
 The host's module picker temporarily drives the `SEL` LED and restores the
 module's LED state when it closes. A full redraw re-asserts all button LEDs
@@ -416,7 +419,15 @@ applies first: leave it on `ALL` to let the module's `CHANNEL` choose the
 original channel (when the host filters, it rewrites the message to channel 1).
 
 With `SYNC = EXT` the module follows the DAW clock: `F8` advances the
-sequencer, `FA`/`FB` start it and `FC` stops it. The tempo follows the clock,
+sequencer, `FA`/`FB` start it and `FC` stops it. The transport belongs to the
+DAW, so `PLAY` and `SEQ` do not start it directly. While stopped, `PLAY` arms
+a start that plays the main pattern and `SEQ` arms one that plays the group's
+intro; the next `FA`/`FB` plays it, and an unarmed `FA`/`FB` plays nothing. The
+arm survives the clock's stop, so the machine keeps following the DAW's
+transport until the arming button is pressed again (which takes the arm back)
+or MIDI/SYNC is turned off; a press on the running transport stops it locally
+and drops the arm. While armed and stopped the arming button blinks (`PLAY`,
+plus `SEQ` for the intro); while running `PLAY` is lit. The tempo follows the clock,
 so `KNOB4` (tempo) does nothing; the status line shows `EXT`. The swing feel
 is locked to the classic 2:1 triplet, so `KNOB1` (swing amount) does nothing
 and the status line shows `SWING 2:1`; the `OP4`/`OP5` swing ONLY/ALL switch

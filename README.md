@@ -22,6 +22,9 @@ sequencer.
 - Start/stop, tempo (38-380 BPM), master volume and swing amount.
 - Mixer pages for the six panel volume groups: volume or pan per group, with
   a knob focus view for every knob.
+- External MIDI sync over a 24 PPQN clock. The transport follows the DAW's
+  start/continue/stop, but only plays when armed: `PLAY` arms the main pattern,
+  `SEQ` arms the intro.
 
 ## Controls
 

@@ -36,6 +36,17 @@ static uint32_t page;
 static kr1_settings_t saved;
 static kr1_snapshot_t snapshot;
 static volatile uint32_t run_want;
+/* With external MIDI sync the transport belongs to the DAW: PLAY or SEQ arms
+ * a start, and the DAW's start/continue plays it (PLAY: the main pattern,
+ * SEQ: the group's intro). Blink the arming button(s) while armed and
+ * stopped; the arm survives the clock's stop, as in the reference. It is
+ * cleared by pressing the arming button again (a press on the running
+ * transport also stops it locally and drops the arm), by leaving external
+ * sync, and in init/release. */
+#define KR1_ARM_NONE 0u
+#define KR1_ARM_PLAY 1u                         /* a start plays the main pattern */
+#define KR1_ARM_SEQ  2u                         /* a start plays the intro */
+static volatile uint32_t ext_armed;
 static uint32_t dirty;
 static uint32_t t_dirty;
 static uint32_t save_want;
@@ -113,6 +124,7 @@ static int32_t instr_for_note(uint32_t note)
 #define KR1_PRESETS_TIMEOUT_MS 1500u
 #define KR1_FOCUS_TIMEOUT_MS 1800u
 #define KR1_SAVE_NOTICE_MS 1500u
+#define KR1_ARM_BLINK_MS 400u
 
 /* key_mask is the physical keys held. group_latch is the selection asserted to
  * the library: a short press latches a rhythm key and a long hold releases it
@@ -313,7 +325,7 @@ static void update_button_leds(uint32_t force)
         want[HB_BTN_GLO] = 1u;                  /* the menu's own button */
         want[HB_BTN_HOME] = 2u;                 /* also closes the menu */
         want[HB_BTN_SEL] = 2u;                  /* changes the value */
-        want[HB_BTN_PLAY] = 2u;                 /* still toggles transport */
+        want[HB_BTN_PLAY] = 2u;                 /* still works from the menu */
     } else {
         want[HB_BTN_GLO] = 2u;
         want[HB_BTN_SEL] = page != 0u ? 1u : 2u; /* a mixer page is open */
@@ -322,6 +334,12 @@ static void update_button_leds(uint32_t force)
         want[HB_BTN_SAVE] = saved_ok ? 2u : 0u;  /* ignored while playing */
         want[HB_BTN_SEQ] = 2u;                  /* intro/fill */
         want[HB_BTN_PLAY] = run_want ? 1u : 2u;
+    }
+    if (ext_armed && midi_on && midi_sync && !run_want) {
+        uint32_t on = ((H->ms() / KR1_ARM_BLINK_MS) & 1u) ? 0u : 1u;
+        want[HB_BTN_PLAY] = on;
+        if (ext_armed == KR1_ARM_SEQ)
+            want[HB_BTN_SEQ] = on;             /* the intro is what a start plays */
     }
     if (run_want)
         want[HB_BTN_PLAY] = 1u;                 /* the transport still runs */
@@ -392,6 +410,8 @@ static void apply_request(const kr1_request_t *r)
         else
             krypton_set_tempo(ctx, (uint16_t)((uint32_t)r->b & 0xFFFFu),
                               (uint16_t)((uint32_t)r->b >> 16));
+        if (!(midi_on && midi_sync))
+            ext_armed = KR1_ARM_NONE;   /* leaving external sync: drop any arm */
         break;
     }
     default:
@@ -434,9 +454,15 @@ static void render(int32_t *out, uint32_t n)
 #endif
         return;
     }
-    if (midi_transport == 1u) {                 /* the followed clock's transport */
-        krypton_start(ctx);
-        run_want = 1u;
+    if (midi_transport == 1u) {                 /* the followed clock's start */
+        if (ext_armed == KR1_ARM_SEQ) {
+            krypton_intro_fill(ctx);           /* a stopped press starts the intro */
+            run_want = 1u;
+        } else if (ext_armed == KR1_ARM_PLAY) {
+            krypton_start(ctx);
+            run_want = 1u;
+        }
+        /* Not armed: the clock's start plays nothing. */
     } else if (midi_transport == 2u) {
         krypton_stop(ctx);
         run_want = 0u;
@@ -624,6 +650,7 @@ static int init(const hb_host_t *h)
 
     was_running = 0u;
     run_want = 0u;
+    ext_armed = KR1_ARM_NONE;
     dirty = 0u;
     save_want = 0u;
     save_notice_on = 0u;
@@ -719,6 +746,7 @@ static void release(void)
     led_swing_mode = ~0u;
     was_running = 0u;
     run_want = 0u;
+    ext_armed = KR1_ARM_NONE;
 }
 
 static int32_t abc_key_index(uint32_t id)
@@ -835,6 +863,26 @@ static void menu_edit(int32_t dir)
     }
 #endif
     post_midi_config();
+}
+
+/* PLAY: start/stop the sequencer locally, or under external MIDI sync arm a
+ * start that plays the main pattern (see ext_armed). Pressing PLAY again while
+ * armed cancels; while running it stops locally. */
+static void play_pressed(void)
+{
+    if (midi_on && midi_sync) {
+        if (run_want) {
+            ext_armed = KR1_ARM_NONE;
+            run_want = 0u;
+            kr1_request_post(KR1_REQ_STOP, 0, 0);
+        } else {
+            ext_armed = (ext_armed == KR1_ARM_PLAY)
+                            ? KR1_ARM_NONE : KR1_ARM_PLAY;
+        }
+    } else {
+        run_want = !run_want;
+        kr1_request_post(run_want ? KR1_REQ_START : KR1_REQ_STOP, 0, 0);
+    }
 }
 
 static void key_down(uint32_t id)
@@ -1000,16 +1048,15 @@ static void ui(uint32_t ev, int32_t arg)
     int32_t v;
 
     /* GLOBAL menu: GLO or HOME closes it, PRESETS moves, SELECT or SEL edits.
-     * PLAY still starts and stops the transport from every screen, so it works
-     * here too without closing the menu. */
+     * PLAY still works from every screen (start/stop, or arm under external
+     * sync), so it works here too without closing the menu. */
     if (menu_active) {
         if (kind == HB_EV_BTN_DOWN) {
             if (id == HB_BTN_GLO || id == HB_BTN_HOME)
                 menu_active = 0u;
-            else if (id == HB_BTN_PLAY) {
-                run_want = !run_want;
-                kr1_request_post(run_want ? KR1_REQ_START : KR1_REQ_STOP, 0, 0);
-            } else if (id == HB_BTN_SEL) {
+            else if (id == HB_BTN_PLAY)
+                play_pressed();         /* arms under external sync too */
+            else if (id == HB_BTN_SEL) {
                 menu_edit(0);
             }
         } else if (kind == HB_EV_ENC) {
@@ -1050,15 +1097,22 @@ static void ui(uint32_t ev, int32_t arg)
             page = 0u;
             mark_dirty();
         } else if (id == HB_BTN_PLAY) {
-            run_want = !run_want;
-            kr1_request_post(run_want ? KR1_REQ_START : KR1_REQ_STOP, 0, 0);
+            play_pressed();
         } else if (id == HB_BTN_SEQ) {
             /* A stopped intro/fill press starts the transport, so the next
-             * PLAY press must stop it instead of restarting from step 1. */
-            if (!run_want)
-                run_want = 1u;
-            kr1_request_post(KR1_REQ_INTRO_FILL, 0, 0);
-            request_snapshot();
+             * PLAY press must stop it instead of restarting from step 1. Under
+             * external sync a stopped SEQ arms the intro and waits for the
+             * clock's start. */
+            if (midi_on && midi_sync && !run_want) {
+                ext_armed = (ext_armed == KR1_ARM_SEQ)
+                                ? KR1_ARM_NONE : KR1_ARM_SEQ;
+                request_snapshot();
+            } else {
+                if (!run_want)
+                    run_want = 1u;
+                kr1_request_post(KR1_REQ_INTRO_FILL, 0, 0);
+                request_snapshot();
+            }
         } else if (id == HB_BTN_SEL) {
             page = (page + 1u) % 3u;
             mark_dirty();

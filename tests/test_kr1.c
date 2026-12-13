@@ -852,6 +852,179 @@ static void test_button_leds(void)
     hb_module.release();
 }
 
+static void test_ext_sync_arm_stop(void)
+{
+    kr1_snapshot_t s;
+
+    module_init();
+    /* MIDI ON, then SYNC EXT through the GLOBAL menu. */
+    ui_button(HB_BTN_GLO);
+    ui_button(HB_BTN_SEL);                     /* MIDI: OFF -> ON */
+    ui_encoder(HB_ENC_PRESETS, 1);             /* move to the SYNC row */
+    ui_button(HB_BTN_SEL);                     /* SYNC: OFF -> EXT */
+    ui_button(HB_BTN_HOME);                    /* close the menu */
+    drain_block();                            /* apply the MIDI config */
+
+    /* Not armed: the clock's start plays nothing. */
+    hb_module.midi(0xFAu, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(!s.running, "unarmed clock start played the sequencer");
+
+    /* PLAY arms the main pattern; it must not start the sequencer. */
+    ui_button(HB_BTN_PLAY);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(!s.running, "PLAY started the sequencer under external sync");
+
+    /* Armed with PLAY: only the PLAY LED blinks, lit then off. */
+    now_ms = 0u;
+    hb_module.draw(0u);
+    CHECK(led_state[HB_BTN_PLAY] == 1u, "armed PLAY LED not lit");
+    now_ms = 400u;
+    hb_module.draw(0u);
+    CHECK(led_state[HB_BTN_PLAY] == 0u, "armed PLAY LED not blinking off");
+    CHECK(led_state[HB_BTN_SEQ] == 2u,
+          "SEQ blinked when only PLAY is armed");
+
+    /* The clock's start plays the main pattern; the arm survives. */
+    hb_module.midi(0xFAu, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.running, "armed clock start did not start the sequencer");
+    CHECK(s.phase == KRYPTON_PLAY_MAIN,
+          "PLAY arm did not start the main pattern");
+    now_ms = 800u;
+    hb_module.draw(0u);
+    CHECK(led_state[HB_BTN_PLAY] == 1u, "PLAY not lit while running");
+
+    /* The clock's stop stops it, and the arm waits for the next start. */
+    hb_module.midi(0xFCu, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(!s.running, "clock stop did not stop the sequencer");
+    now_ms = 1200u;
+    hb_module.draw(0u);
+    CHECK(led_state[HB_BTN_PLAY] == 0u, "arm did not survive the clock stop");
+
+    /* PLAY while stopped and armed takes the arm back. */
+    ui_button(HB_BTN_PLAY);
+    drain_block();
+    now_ms = 1600u;
+    hb_module.draw(0u);
+    CHECK(led_state[HB_BTN_PLAY] == 2u, "PLAY did not cancel the arm");
+
+    /* SEQ arms the intro: both SEQ and PLAY blink. */
+    ui_button(HB_BTN_SEQ);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(!s.running, "SEQ started the sequencer under external sync");
+    now_ms = 0u;
+    hb_module.draw(0u);
+    CHECK(led_state[HB_BTN_PLAY] == 1u, "SEQ-armed PLAY LED not lit");
+    CHECK(led_state[HB_BTN_SEQ] == 1u, "SEQ-armed SEQ LED not lit");
+    now_ms = 400u;
+    hb_module.draw(0u);
+    CHECK(led_state[HB_BTN_PLAY] == 0u, "SEQ-armed PLAY LED not blinking");
+    CHECK(led_state[HB_BTN_SEQ] == 0u, "SEQ-armed SEQ LED not blinking");
+
+    /* The clock's start plays the intro. */
+    hb_module.midi(0xFAu, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.running, "SEQ-armed clock start did not start the sequencer");
+    CHECK(s.phase == KRYPTON_PLAY_INTRO,
+          "SEQ arm did not start the intro, phase %u", s.phase);
+
+    /* Leaving external sync drops the arm; an unarmed start plays nothing. */
+    hb_module.midi(0xFCu, 0u, 0u);
+    drain_block();
+    ui_button(HB_BTN_GLO);
+    ui_encoder(HB_ENC_PRESETS, 1);
+    ui_button(HB_BTN_SEL);                    /* SYNC: EXT -> OFF */
+    ui_button(HB_BTN_HOME);
+    drain_block();
+    ui_button(HB_BTN_GLO);
+    ui_encoder(HB_ENC_PRESETS, 1);
+    ui_button(HB_BTN_SEL);                    /* SYNC: OFF -> EXT */
+    ui_button(HB_BTN_HOME);
+    drain_block();
+    hb_module.midi(0xFAu, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(!s.running, "arm survived leaving external sync");
+
+    /* Arm PLAY again: the clock's start runs it and PLAY stops it locally. */
+    ui_button(HB_BTN_PLAY);
+    drain_block();
+    hb_module.midi(0xFAu, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.running, "MIDI start did not start the sequencer again");
+    ui_button(HB_BTN_PLAY);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(!s.running,
+          "PLAY did not stop the running sequencer under external sync");
+    /* The local stop drops the arm: the next start plays nothing. */
+    hb_module.midi(0xFAu, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(!s.running, "the local stop did not drop the arm");
+    hb_module.release();
+}
+
+static void test_ext_clock_step(void)
+{
+    kr1_snapshot_t s;
+    uint32_t i;
+
+    module_init();
+    /* MIDI ON, then SYNC EXT through the GLOBAL menu. */
+    ui_button(HB_BTN_GLO);
+    ui_button(HB_BTN_SEL);                     /* MIDI: OFF -> ON */
+    ui_encoder(HB_ENC_PRESETS, 1);             /* SYNC row */
+    ui_button(HB_BTN_SEL);                     /* SYNC: OFF -> EXT */
+    ui_button(HB_BTN_HOME);
+    drain_block();
+
+    /* Arm the main pattern: the clock's start plays it (the arm survives
+     * the start and stop, so this holds across the restart below). */
+    ui_button(HB_BTN_PLAY);
+    drain_block();
+
+    /* Straight timing (default ONLY mode, ROCK is not the Swing group):
+     * steps are 6 clocks each at 24 PPQN. The MIDI start does not move the
+     * step; the first clock fires step 0, then one step every 6 clocks.
+     * 16 clocks are 2/3 of a quarter, so the step is 2. */
+    hb_module.midi(0xFAu, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.running, "ext clock: transport did not start");
+    CHECK(s.step == 0u, "ext clock: start moved the step to %u", s.step);
+    for (i = 0u; i < 16u; i++)
+        hb_module.midi(0xF8u, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.step == 2u, "ext clock straight step is %u, want 2", s.step);
+
+    /* Fresh start with ALL RHYTHMS: the fixed 2:1 external swing makes the
+     * steps 8, 8, 4, 4 clocks, still 24 per quarter. From a restart, 16
+     * clocks reach step 1, not 2, so the off-beat is delayed. */
+    hb_module.midi(0xFCu, 0u, 0u);
+    drain_block();
+    ui_key_down(10u);                          /* OP5: SWING ALL RHYTHMS */
+    drain_block();
+    hb_module.midi(0xFAu, 0u, 0u);
+    drain_block();
+    for (i = 0u; i < 16u; i++)
+        hb_module.midi(0xF8u, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.step == 1u, "ext clock swing step is %u, want 1", s.step);
+    hb_module.release();
+}
+
 static void test_presets_wrap(void)
 {
     kr1_snapshot_t s;
@@ -1087,6 +1260,8 @@ int main(void)
     test_long_press_unlatched();
     test_led_resync();
     test_button_leds();
+    test_ext_sync_arm_stop();
+    test_ext_clock_step();
     test_presets_wrap();
     test_focus_view();
     test_shared_top();
