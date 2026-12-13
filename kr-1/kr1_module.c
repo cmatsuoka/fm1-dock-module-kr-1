@@ -1102,8 +1102,9 @@ static void ui(uint32_t ev, int32_t arg)
             /* A stopped intro/fill press starts the transport, so the next
              * PLAY press must stop it instead of restarting from step 1. Under
              * external sync a stopped SEQ arms the intro and waits for the
-             * clock's start. */
-            if (midi_on && midi_sync && !run_want) {
+             * clock's start; a press while the transport runs is the regular
+             * fill and leaves the transport and the arm alone. */
+            if (midi_on && midi_sync && !run_want && !snapshot.running) {
                 ext_armed = (ext_armed == KR1_ARM_SEQ)
                                 ? KR1_ARM_NONE : KR1_ARM_SEQ;
                 request_snapshot();

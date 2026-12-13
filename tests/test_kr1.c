@@ -1025,6 +1025,106 @@ static void test_ext_clock_step(void)
     hb_module.release();
 }
 
+static void test_ext_seq_fill(void)
+{
+    kr1_snapshot_t s;
+    uint32_t i;
+
+    module_init();
+    /* MIDI ON, then SYNC EXT through the GLOBAL menu. */
+    ui_button(HB_BTN_GLO);
+    ui_button(HB_BTN_SEL);
+    ui_encoder(HB_ENC_PRESETS, 1);
+    ui_button(HB_BTN_SEL);
+    ui_button(HB_BTN_HOME);
+    drain_block();
+
+    /* Arm PLAY and let the clock start the main pattern. */
+    ui_button(HB_BTN_PLAY);
+    drain_block();
+    hb_module.midi(0xFAu, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.running, "ext seq fill: not running before SEQ");
+
+    /* SEQ while running is the fill: it keeps the transport running and
+     * does not touch the arm. */
+    ui_button(HB_BTN_SEQ);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.running, "SEQ while running stopped the transport");
+
+    /* The fill fires at the next bar line, one measure (96 clocks) into the
+     * run, and replaces the following measure with the group's fill figure.
+     * Half way through the second measure the phase reads the fill. */
+    for (i = 0u; i < 100u; i++)
+        hb_module.midi(0xF8u, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.running, "SEQ fill stopped the transport mid-fill");
+    CHECK(s.phase == KRYPTON_PLAY_FILL,
+          "SEQ fill did not take over at the bar line, phase %u", s.phase);
+
+    /* One measure later, at clock ~193, the fill's last step hands back to
+     * the main pattern (at its first step) and the transport keeps running. */
+    for (; i < 200u; i++)
+        hb_module.midi(0xF8u, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.running, "SEQ fill stopped the transport at the handback");
+    CHECK(s.phase == KRYPTON_PLAY_MAIN,
+          "fill did not hand back to the main pattern, phase %u", s.phase);
+
+    hb_module.release();
+}
+
+static void test_ext_seq_stale_running(void)
+{
+    kr1_snapshot_t s;
+
+    module_init();
+    /* MIDI ON, then SYNC EXT through the GLOBAL menu. */
+    ui_button(HB_BTN_GLO);
+    ui_button(HB_BTN_SEL);
+    ui_encoder(HB_ENC_PRESETS, 1);
+    ui_button(HB_BTN_SEL);
+    ui_button(HB_BTN_HOME);
+    drain_block();
+
+    /* Arm PLAY and let the clock start the main pattern. */
+    ui_button(HB_BTN_PLAY);
+    drain_block();
+    hb_module.midi(0xFAu, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.running, "stale running: not running before the stop");
+
+    /* The hand-off window the SEQ guard covers: press PLAY (a local stop
+     * with the STOP request still queued) and then SEQ before the next
+     * render. draw() is what copies the published snapshot into ui()'s
+     * view, so refresh it first; ui() then still reads running and the
+     * SEQ press must take the fill path instead of arming the intro. */
+    hb_module.draw(0u);
+    ui_button(HB_BTN_PLAY);
+    ui_button(HB_BTN_SEQ);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.running, "SEQ with a stop queued stopped the transport");
+    CHECK(s.phase == KRYPTON_PLAY_INTRO,
+          "SEQ with a stop queued did not start the intro, phase %u", s.phase);
+
+    /* The fill path does not touch the arm: after a stop the next start
+     * plays nothing, instead of restarting the intro. */
+    hb_module.midi(0xFCu, 0u, 0u);
+    drain_block();
+    hb_module.midi(0xFAu, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(!s.running, "SEQ while the stop was pending re-armed the intro");
+
+    hb_module.release();
+}
+
 static void test_presets_wrap(void)
 {
     kr1_snapshot_t s;
@@ -1262,6 +1362,8 @@ int main(void)
     test_button_leds();
     test_ext_sync_arm_stop();
     test_ext_clock_step();
+    test_ext_seq_fill();
+    test_ext_seq_stale_running();
     test_presets_wrap();
     test_focus_view();
     test_shared_top();
