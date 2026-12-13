@@ -272,7 +272,7 @@ STOP   120 BPM   SWING 67%   ONLY
 - The current variation's row is outlined in the highlight colour. The three
   names and their A/B/C labels use the row colours.
 - Repeat the small vertical A/B/C strip on the detail screen, in the same
-  size and colours as the main screen.
+  size, colours and position as the main screen.
 - Leave a clear gap between the persistent status line and the detail
   content: the lower-row key and the upper-row names must not crowd it.
 - Do not show a row/group label or a bottom hint.

@@ -43,6 +43,7 @@
 #define KEY_X    4
 #define KEY_YU   114
 #define KEY_YL   138
+#define ABC_STRIP_Y 96
 
 static const hb_host_t *H;
 
@@ -467,7 +468,7 @@ static void draw_keys(uint32_t group, uint32_t vi)
     }
 
     H->fill(196, 90, 44, 92, C_PANEL);
-    draw_abc_strip(vi, 96);
+    draw_abc_strip(vi, ABC_STRIP_Y);
 }
 
 static void play_icon(int32_t x, int32_t y)
@@ -710,7 +711,7 @@ static void draw_detail_art(uint32_t group, uint32_t vi)
     }
 
     draw_big_key(92, key_y, 56);
-    draw_abc_strip(vi, 116);
+    draw_abc_strip(vi, ABC_STRIP_Y);
 
     for (i = 0; i < 3; i++) {
         int32_t yy = rows[i];
