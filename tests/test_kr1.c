@@ -887,7 +887,7 @@ static void test_ext_sync_arm_stop(void)
     CHECK(led_state[HB_BTN_SEQ] == 2u,
           "SEQ blinked when only PLAY is armed");
 
-    /* The clock's start plays the main pattern; the arm survives. */
+    /* The clock's start plays the main pattern. */
     hb_module.midi(0xFAu, 0u, 0u);
     drain_block();
     take_snapshot(&s);
@@ -898,21 +898,28 @@ static void test_ext_sync_arm_stop(void)
     hb_module.draw(0u);
     CHECK(led_state[HB_BTN_PLAY] == 1u, "PLAY not lit while running");
 
-    /* The clock's stop stops it, and the arm waits for the next start. */
+    /* The clock's stop stops it and drops the arm: PLAY glows again while
+     * stopped, and the next start plays nothing until the user re-arms. */
     hb_module.midi(0xFCu, 0u, 0u);
     drain_block();
     take_snapshot(&s);
     CHECK(!s.running, "clock stop did not stop the sequencer");
     now_ms = 1200u;
     hb_module.draw(0u);
-    CHECK(led_state[HB_BTN_PLAY] == 0u, "arm did not survive the clock stop");
+    CHECK(led_state[HB_BTN_PLAY] == 2u, "PLAY did not glow after the clock stop");
+    hb_module.midi(0xFAu, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(!s.running, "the clock stop did not drop the arm");
+    hb_module.midi(0xFCu, 0u, 0u);
+    drain_block();
 
-    /* PLAY while stopped and armed takes the arm back. */
+    /* PLAY while stopped re-arms the main pattern. */
     ui_button(HB_BTN_PLAY);
     drain_block();
     now_ms = 1600u;
     hb_module.draw(0u);
-    CHECK(led_state[HB_BTN_PLAY] == 2u, "PLAY did not cancel the arm");
+    CHECK(led_state[HB_BTN_PLAY] == 1u, "re-armed PLAY LED not lit");
 
     /* SEQ arms the intro: both SEQ and PLAY blink. */
     ui_button(HB_BTN_SEQ);
@@ -936,8 +943,11 @@ static void test_ext_sync_arm_stop(void)
     CHECK(s.phase == KRYPTON_PLAY_INTRO,
           "SEQ arm did not start the intro, phase %u", s.phase);
 
-    /* Leaving external sync drops the arm; an unarmed start plays nothing. */
+    /* Leaving external sync drops the arm as well: re-arm after the stop,
+     * toggle SYNC off and back on, and the next start plays nothing. */
     hb_module.midi(0xFCu, 0u, 0u);
+    drain_block();
+    ui_button(HB_BTN_PLAY);                    /* re-arm after the stop */
     drain_block();
     ui_button(HB_BTN_GLO);
     ui_encoder(HB_ENC_PRESETS, 1);
@@ -952,7 +962,7 @@ static void test_ext_sync_arm_stop(void)
     hb_module.midi(0xFAu, 0u, 0u);
     drain_block();
     take_snapshot(&s);
-    CHECK(!s.running, "arm survived leaving external sync");
+    CHECK(!s.running, "the re-armed start played after leaving external sync");
 
     /* Arm PLAY again: the clock's start runs it and PLAY stops it locally. */
     ui_button(HB_BTN_PLAY);
@@ -974,6 +984,61 @@ static void test_ext_sync_arm_stop(void)
     hb_module.release();
 }
 
+static void test_ext_sync_gate(void)
+{
+    kr1_snapshot_t s;
+    uint32_t i;
+
+    module_init();
+    /* MIDI ON, then SYNC EXT through the GLOBAL menu. */
+    ui_button(HB_BTN_GLO);
+    ui_button(HB_BTN_SEL);
+    ui_encoder(HB_ENC_PRESETS, 1);
+    ui_button(HB_BTN_SEL);
+    ui_button(HB_BTN_HOME);
+    drain_block();
+
+    /* A stop received while armed and stopped is inert: the arm waits. */
+    ui_button(HB_BTN_PLAY);
+    drain_block();
+    hb_module.midi(0xFCu, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(!s.running, "a stray stop started the sequencer");
+    hb_module.midi(0xFAu, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.running, "the stop event dropped the waiting arm");
+
+    /* A start received while the transport runs is inert: the playhead
+     * keeps its step instead of restarting. Step 1 is playing, so two
+     * clocks later the step is still 1; a restart would replay step 0. */
+    for (i = 0u; i < 8u; i++)
+        hb_module.midi(0xF8u, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.step == 1u, "ext clock step is %u, want 1", s.step);
+    hb_module.midi(0xFAu, 0u, 0u);
+    drain_block();
+    for (i = 0u; i < 2u; i++)
+        hb_module.midi(0xF8u, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(s.running, "the mid-play start stopped the transport");
+    CHECK(s.step == 1u, "the mid-play start restarted, step %u", s.step);
+
+    /* The clock's stop on the running transport stops it and drops the
+     * arm; the next start plays nothing. */
+    hb_module.midi(0xFCu, 0u, 0u);
+    drain_block();
+    hb_module.midi(0xFAu, 0u, 0u);
+    drain_block();
+    take_snapshot(&s);
+    CHECK(!s.running, "the unarmed start played the sequencer");
+
+    hb_module.release();
+}
+
 static void test_ext_clock_step(void)
 {
     kr1_snapshot_t s;
@@ -988,8 +1053,7 @@ static void test_ext_clock_step(void)
     ui_button(HB_BTN_HOME);
     drain_block();
 
-    /* Arm the main pattern: the clock's start plays it (the arm survives
-     * the start and stop, so this holds across the restart below). */
+    /* Arm the main pattern: the clock's start plays it. */
     ui_button(HB_BTN_PLAY);
     drain_block();
 
@@ -1008,12 +1072,15 @@ static void test_ext_clock_step(void)
     take_snapshot(&s);
     CHECK(s.step == 2u, "ext clock straight step is %u, want 2", s.step);
 
-    /* Fresh start with ALL RHYTHMS: the fixed 2:1 external swing makes the
-     * steps 8, 8, 4, 4 clocks, still 24 per quarter. From a restart, 16
-     * clocks reach step 1, not 2, so the off-beat is delayed. */
+    /* Fresh start with ALL RHYTHMS: the stop dropped the arm, so re-arm
+     * before the start. The fixed 2:1 external swing makes the steps
+     * 8, 8, 4, 4 clocks, still 24 per quarter. From a restart, 16 clocks
+     * reach step 1, not 2, so the off-beat is delayed. */
     hb_module.midi(0xFCu, 0u, 0u);
     drain_block();
     ui_key_down(10u);                          /* OP5: SWING ALL RHYTHMS */
+    drain_block();
+    ui_button(HB_BTN_PLAY);                    /* re-arm after the stop */
     drain_block();
     hb_module.midi(0xFAu, 0u, 0u);
     drain_block();
@@ -1361,6 +1428,7 @@ int main(void)
     test_led_resync();
     test_button_leds();
     test_ext_sync_arm_stop();
+    test_ext_sync_gate();
     test_ext_clock_step();
     test_ext_seq_fill();
     test_ext_seq_stale_running();

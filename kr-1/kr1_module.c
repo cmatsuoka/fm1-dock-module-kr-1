@@ -39,10 +39,12 @@ static volatile uint32_t run_want;
 /* With external MIDI sync the transport belongs to the DAW: PLAY or SEQ arms
  * a start, and the DAW's start/continue plays it (PLAY: the main pattern,
  * SEQ: the group's intro). Blink the arming button(s) while armed and
- * stopped; the arm survives the clock's stop, as in the reference. It is
- * cleared by pressing the arming button again (a press on the running
- * transport also stops it locally and drops the arm), by leaving external
- * sync, and in init/release. */
+ * stopped; a start plays only a stopped, armed transport, clocks are
+ * followed only while the transport runs, and a stop only acts on a running
+ * transport. The clock's stop drops the arm, so the next start plays
+ * nothing until the user re-arms. The arm is otherwise cleared by pressing
+ * the arming button again (a press on the running transport also stops it
+ * locally and drops the arm), by leaving external sync, and in init/release. */
 #define KR1_ARM_NONE 0u
 #define KR1_ARM_PLAY 1u                         /* a start plays the main pattern */
 #define KR1_ARM_SEQ  2u                         /* a start plays the intro */
@@ -455,17 +457,26 @@ static void render(int32_t *out, uint32_t n)
         return;
     }
     if (midi_transport == 1u) {                 /* the followed clock's start */
-        if (ext_armed == KR1_ARM_SEQ) {
+        /* A start plays only a stopped, armed transport. Unarmed it plays
+         * nothing, and a start received while the transport runs is inert:
+         * the playhead keeps its step instead of restarting. */
+        if (ext_armed == KR1_ARM_SEQ && !krypton_running(ctx)) {
             krypton_intro_fill(ctx);           /* a stopped press starts the intro */
             run_want = 1u;
-        } else if (ext_armed == KR1_ARM_PLAY) {
+        } else if (ext_armed == KR1_ARM_PLAY && !krypton_running(ctx)) {
             krypton_start(ctx);
             run_want = 1u;
         }
-        /* Not armed: the clock's start plays nothing. */
+        /* Not armed, or already running: the clock's start does nothing. */
     } else if (midi_transport == 2u) {
-        krypton_stop(ctx);
-        run_want = 0u;
+        /* A stop only acts on a running transport: it stops it and drops
+         * the arm. While stopped the message is inert and a waiting arm
+         * survives it, so a stray stop does not cancel the wait. */
+        if (krypton_running(ctx)) {
+            krypton_stop(ctx);
+            run_want = 0u;
+            ext_armed = KR1_ARM_NONE;           /* a stop drops the arm */
+        }
     }
     midi_transport = 0u;
     if (krypton_running(ctx)) {

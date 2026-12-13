@@ -50,15 +50,19 @@ With `SYNC = EXT` the transport belongs to the DAW:
 - `F8` advances the sequencer at 24 PPQN. The step schedule is the straight
   6-6-6-6 or the fixed 2:1 8-8-4-4, exactly 24 clocks per quarter either
   way, so there is no drift to correct.
-- `FA`/`FB` start or continue it and `FC` stops it.
+- `FA`/`FB` start the transport only when the module is armed: unarmed
+  they play nothing, and received while the transport runs they are inert,
+  so the playhead keeps its step instead of restarting. `FC` acts only on
+  the running transport: it stops it; received while stopped it does
+  nothing and a waiting arm survives it.
 - While stopped, `PLAY` arms a start that plays the main pattern and `SEQ`
   arms one that plays the group's intro; the next `FA`/`FB` plays what is
   armed and an unarmed start plays nothing. Pressing the arming button
   again takes the arm back.
-- The arm survives the clock's stop, so the machine keeps following the
-  DAW's transport until the arming button is pressed again or MIDI/SYNC is
-  turned off. Pressing `PLAY` on the running transport stops it locally and
-  drops the arm.
+- The clock's stop drops the arm: the next start plays nothing until the
+  user re-arms, so the module does not replay the armed figure on the DAW's
+  next loop cycle. Pressing `PLAY` on the running transport also stops it
+  locally and drops the arm.
 - A `SEQ` press while the transport runs is the regular intro/fill and
   leaves the transport and the arm alone.
 - While armed and stopped the arming button blinks (`PLAY` alone, plus
@@ -124,8 +128,11 @@ transport is stopped and on `release()`.
 `tests/test_kr1.c` covers external sync without note triggering:
 
 - `test_ext_sync_arm_stop`: unarmed starts play nothing, the arm blink, the
-  armed start playing the armed figure, the arm surviving the clock's stop
-  and leaving external sync dropping the arm.
+  armed start playing the armed figure, the clock's stop dropping the arm,
+  re-arming with `PLAY`, and leaving external sync dropping the arm.
+- `test_ext_sync_gate`: a stop received while armed and stopped is inert
+  (the arm waits), a start received while the transport runs does not
+  restart it, and the stop on the running transport drops the arm.
 - `test_ext_clock_step`: straight 6-6-6-6 and 2:1 8-8-4-4 step schedules
   from the external clock, and a restart not moving the step.
 - `test_ext_seq_fill`: a running `SEQ` press plays the fill at the next bar

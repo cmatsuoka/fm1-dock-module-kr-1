@@ -146,7 +146,7 @@ under `SYNC = EXT`, and leaves the menu open), and the other button LEDs are
 off. `PLAY` is lit while the transport is running. Under `SYNC = EXT` the
 arming button blinks while stopped and waiting for a MIDI start: `PLAY` alone
 when armed with `PLAY`, both `PLAY` and `SEQ` when armed with `SEQ`. The
-arming model — what is armed, and how the arm survives the clock's stop — is
+arming model — what is armed, and how the clock's stop drops it — is
 in [MIDI support](midi.md).
 
 The host's module picker temporarily drives the `SEL` LED and restores the
