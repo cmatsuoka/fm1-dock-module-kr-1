@@ -60,6 +60,24 @@ typedef struct kr1_settings {
  * the group volumes use the kr79 taper. The master is linear over a 0..2x
  * range, so half travel is unity. */
 
+/* The tempo in tenths of a BPM, the fine step of the tempo knob. */
+static inline uint32_t kr1_tempo_tenths(const kr1_settings_t *s)
+{
+    return (uint32_t)s->tempo_bpm * 10u +
+           (((uint32_t)s->tempo_frac_q16 * 10u + 32768u) >> 16);
+}
+
+/* Store a tempo given in tenths of a BPM, clamped to the panel range. */
+static inline void kr1_tempo_set_tenths(kr1_settings_t *s, uint32_t tenths)
+{
+    if (tenths < 380u)
+        tenths = 380u;
+    else if (tenths > 3800u)
+        tenths = 3800u;
+    s->tempo_bpm = (uint16_t)(tenths / 10u);
+    s->tempo_frac_q16 = (uint16_t)(((tenths % 10u) * 65536u + 5u) / 10u);
+}
+
 /* 0..100 percent to Q16, rounded down; 100 is exactly 1.0. */
 static inline int32_t kr1_pct_q16(uint32_t pct)
 {

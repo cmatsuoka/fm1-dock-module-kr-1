@@ -205,6 +205,9 @@ STOP   120 BPM   SWING 67%   ONLY
 - The swing figure is the first note's share of the eighth-note pair: 50% is
   straight and the 2:1 triplet reads 67%, following libkrypton's reverse-log
   taper rather than the knob position.
+- The status line shows the tempo as a whole BPM so it stays within the strip
+  and leaves room for the swing text. The knob focus view shows the exact
+  tempo to 0.1 BPM.
 
 ### Rhythm keys and A/B/C strip
 
@@ -354,6 +357,28 @@ detent, or immediately on a key or button press.
   `TOM / CONGA - PAN`.
 - The caption must be unambiguous. Do not show a send caption in this
   version.
+
+### Tempo knob acceleration
+
+The tempo knob (`KNOB4`) is rate sensitive, so it is both precise and quick
+to move across the range:
+
+- A deliberate turn, slower than about ten detents per second, moves
+  **0.1 BPM** per detent.
+- About 10-30 detents per second moves **0.5 BPM** per detent.
+- About 30-50 detents per second moves **1 BPM** per detent.
+- About 50-70 detents per second moves **2 BPM** per detent.
+- Spinning it faster moves **5 BPM** per detent.
+- Reversing direction always uses the fine 0.1 BPM step, so an overshoot can
+  be corrected precisely.
+- The first detent after a pause, or a single isolated detent, uses the fine
+  step. An encoder event that carries several detents scales the selected
+  step by the click count.
+
+The rate comes from the event's click count and the time since the previous
+tempo event. The knob focus value shows one decimal when the tempo is not a
+whole BPM (`120.1 BPM`); the idle status line keeps the whole-BPM form, as
+noted above.
 
 ## Mixer pages
 

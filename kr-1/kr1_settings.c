@@ -77,10 +77,15 @@ void kr1_settings_sanitize(kr1_settings_t *s)
          group >= KRYPTON_RHYTHM_GROUP_COUNT))
         s->rhythm = (uint16_t)KR1_DEFAULT_RHYTHM;
 
-    if (s->tempo_bpm < 38u)
+    if (s->tempo_bpm < 38u) {
         s->tempo_bpm = 38u;
-    else if (s->tempo_bpm > 380u)
+        s->tempo_frac_q16 = 0u;
+    } else if (s->tempo_bpm > 380u) {
         s->tempo_bpm = 380u;
+        s->tempo_frac_q16 = 0u;
+    } else if (s->tempo_bpm == 380u && s->tempo_frac_q16 != 0u) {
+        s->tempo_frac_q16 = 0u;                /* keep the tempo in range */
+    }
     if (s->swing_pct > 100u)
         s->swing_pct = 100u;
     if (s->swing_mode != KRYPTON_SWING_ONLY &&

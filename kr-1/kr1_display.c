@@ -172,6 +172,17 @@ static void s_fixed2(char *d, uint32_t q16)
     s_copy(d, t);
 }
 
+static void s_fixed1(char *d, uint32_t tenths)
+{
+    char t[3];
+
+    s_uint(d, tenths / 10u);
+    t[0] = '.';
+    t[1] = (char)('0' + tenths % 10u);
+    t[2] = 0;
+    s_add(d, t);
+}
+
 static void text_strip(int32_t x, int32_t y, int32_t w, uint32_t big,
                        const char *s, uint16_t fg, uint16_t bg, uint32_t align)
 {
@@ -1202,7 +1213,12 @@ static void draw_focus_value(uint32_t kind, const kr1_settings_t *s,
                                                           : "MASTER",
                          C_DIM, C_PANEL, 1);
         if (kind == KR1_FOCUS_TEMPO) {
-            s_uint(t, s->tempo_bpm);
+            uint32_t tenths = kr1_tempo_tenths(s);
+
+            if (tenths % 10u)
+                s_fixed1(t, tenths);
+            else
+                s_uint(t, tenths / 10u);
             s_add(t, " BPM");
         } else if (kind == KR1_FOCUS_SWING) {
             s_uint(t, kr1_swing_display_pct(s->swing_pct));
@@ -1255,21 +1271,22 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
     case KR1_FOCUS_TEMPO: {
         /* The panel's reverse-log taper, close enough for the pointer: ten
          * steps from 38 to 380 BPM, the middle one at 120. Interpolate within
-         * a step so the pointer moves on every BPM change. */
+         * a step in tenths of a BPM so fine changes also move the pointer
+         * where a step is wide enough to show it. */
         static const uint16_t BPM_AT[11] = {
             38u, 48u, 60u, 76u, 95u, 120u, 151u, 190u, 239u, 300u, 380u
         };
         uint32_t i = 0u, span, off;
 
-        raw = s->tempo_bpm;
-        while (i < 10u && s->tempo_bpm >= BPM_AT[i + 1u])
+        raw = kr1_tempo_tenths(s);
+        while (i < 10u && raw >= (uint32_t)BPM_AT[i + 1u] * 10u)
             i++;
         if (i >= 10u) {
             posx = 10u * FOCUS_POS_SCALE;
         } else {
-            span = (uint32_t)BPM_AT[i + 1u] - BPM_AT[i];
-            off = s->tempo_bpm > BPM_AT[i]
-                      ? (uint32_t)s->tempo_bpm - BPM_AT[i] : 0u;
+            span = ((uint32_t)BPM_AT[i + 1u] - BPM_AT[i]) * 10u;
+            off = raw > (uint32_t)BPM_AT[i] * 10u
+                      ? raw - (uint32_t)BPM_AT[i] * 10u : 0u;
             posx = i * FOCUS_POS_SCALE + off * FOCUS_POS_SCALE / span;
         }
         break;

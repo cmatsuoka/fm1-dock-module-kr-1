@@ -166,6 +166,13 @@ static uint32_t focus_kind;
 static uint32_t focus_group;
 static uint32_t focus_t0;
 
+/* Tempo knob acceleration. A slow turn moves in tenths of a BPM, while a
+ * faster turn moves in whole BPM; the rate comes from the click count of the
+ * event and the time since the previous tempo event. */
+static uint32_t tempo_knob_ms;
+static uint32_t tempo_knob_have_ms;
+static int32_t tempo_knob_dir;
+
 static kr1_view_t ui_view;
 
 static void mark_dirty(void)
@@ -246,6 +253,42 @@ static void focus_show(uint32_t kind, uint32_t group)
     focus_group = group;
     focus_t0 = H->ms();
     mark_dirty();
+}
+
+/* Rate-sensitive tempo step in tenths of a BPM for one detent. A deliberate
+ * turn is slower than about ten detents per second; spinning the knob reaches
+ * several tens per second. Reversing always uses the fine step, so an
+ * overshoot can be corrected precisely. */
+static uint32_t tempo_step_tenths(int32_t arg)
+{
+    uint32_t now = H->ms();
+    uint32_t clicks = arg < 0 ? (uint32_t)-arg : (uint32_t)arg;
+    uint32_t dt, speed, step;
+    int32_t dir = arg < 0 ? -1 : 1;
+
+    if (!tempo_knob_have_ms || now - tempo_knob_ms > 500u)
+        dt = 500u;                     /* first event or a long pause */
+    else
+        dt = now - tempo_knob_ms;
+    if (dt == 0u)
+        dt = 1u;
+    speed = clicks * 1000u / dt;       /* detents per second */
+    if (speed < 10u)
+        step = 1u;                     /* 0.1 BPM per detent */
+    else if (speed < 30u)
+        step = 5u;                     /* 0.5 BPM per detent */
+    else if (speed < 50u)
+        step = 10u;                    /* 1 BPM per detent */
+    else if (speed < 70u)
+        step = 20u;                    /* 2 BPM per detent */
+    else
+        step = 50u;                    /* 5 BPM per detent */
+    if (tempo_knob_have_ms && dir != tempo_knob_dir)
+        step = 1u;                     /* correct an overshoot precisely */
+    tempo_knob_ms = now;
+    tempo_knob_have_ms = 1u;
+    tempo_knob_dir = dir;
+    return step;
 }
 
 /* The knob a group page's KNOB1..3 drives: groups 1-3 on page 1, 4-6 on
@@ -701,6 +744,9 @@ static int init(const hb_host_t *h)
     focus_kind = KR1_FOCUS_NONE;
     focus_group = 0u;
     focus_t0 = 0u;
+    tempo_knob_ms = 0u;
+    tempo_knob_have_ms = 0u;
+    tempo_knob_dir = 0;
     ui_view.page = 0u;
     ui_view.detail_active = 0u;
     ui_view.detail_group = 0u;
@@ -1186,18 +1232,23 @@ static void ui(uint32_t ev, int32_t arg)
         detail_active = 0u;
         presets_active = 0u;
         if (id == HB_ENC_KNOB4) {           /* tempo on every page */
+            uint32_t step, old_tenths;
+            int32_t tenths;
+
             if (set.midi_on && set.midi_sync)
                 break;                      /* the external clock owns the tempo */
-            v = (int32_t)set.tempo_bpm + 2 * arg;
-            if (v < 38)
-                v = 38;
-            else if (v > 380)
-                v = 380;
+            step = tempo_step_tenths(arg);
+            old_tenths = kr1_tempo_tenths(&set);
+            tenths = (int32_t)old_tenths + (int32_t)step * arg;
+            if (tenths < 380)
+                tenths = 380;
+            else if (tenths > 3800)
+                tenths = 3800;
             focus_show(KR1_FOCUS_TEMPO, 0u);
-            if ((uint16_t)v != set.tempo_bpm || set.tempo_frac_q16 != 0u) {
-                set.tempo_bpm = (uint16_t)v;
-                set.tempo_frac_q16 = 0u;
-                kr1_request_post(KR1_REQ_TEMPO, v, 0);
+            if ((uint32_t)tenths != old_tenths) {
+                kr1_tempo_set_tenths(&set, (uint32_t)tenths);
+                kr1_request_post(KR1_REQ_TEMPO, set.tempo_bpm,
+                                 set.tempo_frac_q16);
                 mark_dirty();
             }
             break;
@@ -1314,6 +1365,14 @@ static void draw(uint32_t full)
     ui_view.save_notice = save_notice_on;
     kr1_display_draw(&set, &snapshot, &ui_view, full);
 }
+
+#ifdef KR1_TEST
+/* Hook for the host-side tempo-acceleration tests. */
+uint32_t kr1_test_tempo_tenths(void)
+{
+    return kr1_tempo_tenths(&set);
+}
+#endif
 
 HB_DESC = {HB_ABI, "KR-1", init, release, 0, 0, render, ui, draw, 0, 0,
            HB_F_SCREEN | HB_F_PANEL | HB_F_MIDI_RT, midi};

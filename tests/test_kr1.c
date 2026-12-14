@@ -14,6 +14,7 @@
 #include "kr1_settings.h"
 
 extern const hb_module_t hb_module;
+extern uint32_t kr1_test_tempo_tenths(void);
 
 static int failures;
 
@@ -1251,30 +1252,41 @@ static void test_focus_view(void)
 
     boot_idle();
 
+    /* A slow turn moves in tenths of a BPM. */
     ui_encoder(HB_ENC_KNOB4, 1);
-    now_ms += 50u;
+    now_ms += 150u;
     focus_draw();
     CHECK(line_slanted == 8u, "large knob drew %u slanted lines",
           (unsigned)line_slanted);
     CHECK(text_has("TEMPO"), "tempo caption");
-    CHECK(text_has("122 BPM"), "tempo value");
+    CHECK(kr1_test_tempo_tenths() == 1201u, "slow tempo %u",
+          (unsigned)kr1_test_tempo_tenths());
 
-    /* A further turn in the same view redraws only the pointer, and the
-     * pointer moves on each value change instead of at the next tick. */
-    {
-        int32_t px = line_x1, py = line_y1;
+    /* A further slow detent keeps the fine step and redraws the pointer. */
+    ui_encoder(HB_ENC_KNOB4, 1);
+    capture_reset();
+    hb_module.draw(0u);
+    CHECK(line_total == 1u, "pointer update drew %u lines",
+          (unsigned)line_total);
+    CHECK(!full_fill, "pointer update repainted the whole screen");
+    CHECK(kr1_test_tempo_tenths() == 1202u,
+          "slow tempo after pointer update %u",
+          (unsigned)kr1_test_tempo_tenths());
 
-        ui_encoder(HB_ENC_KNOB4, 1);
-        now_ms += 50u;
-        capture_reset();
-        hb_module.draw(0u);
-        CHECK(line_total == 1u, "pointer update drew %u lines",
-              (unsigned)line_total);
-        CHECK(!full_fill, "pointer update repainted the whole screen");
-        CHECK(line_x1 != px || line_y1 != py,
-              "pointer did not move on a value change");
-        CHECK(text_has("124 BPM"), "tempo value after pointer update");
-    }
+    /* A fast turn moves in whole BPM instead of tenths. */
+    now_ms += 20u;
+    ui_encoder(HB_ENC_KNOB4, 1);
+    focus_draw();
+    CHECK(kr1_test_tempo_tenths() == 1222u, "fast tempo %u",
+          (unsigned)kr1_test_tempo_tenths());
+    CHECK(text_has("122 BPM"), "status line after tempo change");
+
+    /* Reversing the knob always uses the fine step. */
+    now_ms += 5u;
+    ui_encoder(HB_ENC_KNOB4, -1);
+    focus_draw();
+    CHECK(kr1_test_tempo_tenths() == 1221u, "reversed tempo %u",
+          (unsigned)kr1_test_tempo_tenths());
 
     ui_encoder(HB_ENC_KNOB1, 1);
     now_ms += 50u;
@@ -1392,6 +1404,10 @@ static void test_persistence(void)
     now_ms = 1000u;
     hb_module.draw(0u);                        /* idle screen */
     ui_encoder(HB_ENC_KNOB1, 25);              /* swing 50 -> 100 */
+    now_ms += 150u;
+    ui_encoder(HB_ENC_KNOB4, 1);               /* tempo 120 -> 120.1 */
+    now_ms += 150u;
+    ui_encoder(HB_ENC_KNOB4, 1);               /* tempo 120.1 -> 120.2 */
     ui_button(HB_BTN_SEL);                     /* MAIN -> VOL 1, session only */
     drain_block();
     capture_reset();
@@ -1413,6 +1429,8 @@ static void test_persistence(void)
     hb_module.draw(0u);
     CHECK(text_has("SWING 71%"), "saved swing not restored");
     CHECK(!text_has("INSTRUMENTS VOLUME"), "saved page was restored");
+    CHECK(kr1_test_tempo_tenths() == 1202u, "saved fractional tempo %u",
+          (unsigned)kr1_test_tempo_tenths());
     hb_module.release();
 }
 
