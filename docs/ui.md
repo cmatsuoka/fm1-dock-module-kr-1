@@ -317,13 +317,18 @@ Turning a knob switches to a focused knob view. It draws the knob itself
 with its pointer and tick marks, a caption and the current value. The
 rhythm name, status line and beat lamps stay visible above it.
 
+The exception is a group knob on a mixer page: its value is already on the
+mixer screen, so turning it keeps the mixer view and updates that column
+in place instead of opening the focus view. KNOB4 still opens the tempo focus
+view from any page.
+
 The pointer follows the knob value continuously between tick marks. A value
 change erases and redraws only the pointer, not the whole view; the caption
 and value text are repainted only when their text changes.
 
-Large knobs are swing, tempo and master volume. Small knobs are the six
-instrument-group controls. The focus view preserves that size class so the
-user learns which control belongs to which physical group.
+Large knobs are swing, tempo and master volume. The six instrument-group
+controls live on the mixer pages instead, so they do not open a focus view.
+All knobs shown in the focus view therefore use the large-knob art.
 
 The focused knob returns to the idle screen after about 1.8 s without a
 detent, or immediately on a key or button press.
@@ -331,8 +336,7 @@ detent, or immediately on a key or button press.
 ### Tick marks and scale labels
 
 - A full dial has twelve positions, with the bottommost position omitted.
-- Small knobs draw all eleven remaining ticks.
-- Large knobs omit the first and last ticks too (nine ticks), because those
+- Large knobs also omit the first and last ticks (nine ticks), because those
   positions carry the scale labels or swing symbols.
 - Every tick has the same length, color and line weight.
 - Tick labels use the small font.
@@ -342,8 +346,6 @@ detent, or immediately on a key or button press.
 - SWING: rasterized Noto Music symbols at the ends: a beamed eighth-note
   pair and a dotted-eighth + sixteenth pair. Only the rasterized RGB565
   bitmaps are shipped; the font is not.
-- Group volume: `0` at the first mark and `MAX` at the last.
-- Group pan: `L` / `R`.
 - There is no send scale in this version.
 
 ### Captions and values
@@ -351,10 +353,8 @@ detent, or immediately on a key or button press.
 - Large knobs: a bold host 16 px caption (`TEMPO`, `SWING`, `MASTER`) above
   a 20 px bold display value (`120 BPM`, `67%`, `1.00`). The master value runs
   from 0.00 to 2.00 across the knob travel.
-- Group knobs: the 20 px bold value (`72`, `CENTER`, `L30`/`R30`) above the bold
-  header `INSTRUMENTS VOLUME` or `INSTRUMENTS PAN`, with a dim host 16 px
-  line naming the group, for example `HI-HAT - VOLUME` or
-  `TOM / CONGA - PAN`.
+- Group values do not open a focus view; they are edited in place on the
+  mixer pages (see [Mixer pages](#mixer-pages)).
 - The caption must be unambiguous. Do not show a send caption in this
   version.
 
@@ -402,6 +402,13 @@ The rhythm name, the status line and the beat lamps stay visible, and the
 transport row stays at the bottom. `FX` cycles only VOLUME -> PAN on these
 pages. `KNOB4` is the tempo on every page; on MAIN `KNOB1` is swing,
 `KNOB2` master volume and `KNOB3` is spare.
+
+On a volume page the three group knobs update the mixer in place rather than
+opening the knob focus view. Turning several group knobs at once therefore
+stays on the mixer page, each column changing on its own instead of the view
+jumping between focus screens. Only the changed column is erased and redrawn;
+this avoids repainting the whole mixer over the slow panel bus and keeps the
+columns from flickering.
 
 The defaults match the kr79 panel: swing and master at half travel (the
 classic 2:1 cadence, shown as 67% swing, and the 1.00 master level with the
@@ -458,6 +465,8 @@ MIDI settings (`MIDI`, `SYNC`, and `CHANNEL` when built with `KR1_MIDI_IN`).
   clears on its timeout. The timeouts are stated with each view above.
 - Idle: repaint only when the selected rhythm, variation, running state,
   lamps or visible values change; cache or draw static key-bed art once.
+- Mixer: repaint the page header only when the page or FX mode changes, and
+  only the affected column when a group value changes.
 
 ## Asset regeneration
 

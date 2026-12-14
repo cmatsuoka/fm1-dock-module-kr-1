@@ -678,6 +678,44 @@ static void update_bottom(uint32_t running, uint32_t mode, uint32_t lamps)
         draw_swing_switch(mode);
 }
 
+/* One mixer column: the group name, its value and the level bar. Turning a
+ * group knob while the mixer is open repaints only the column it changed, so
+ * several knobs moving at once stay stable instead of flickering. */
+static void draw_mixer_cell(const kr1_settings_t *s, uint32_t g, uint32_t i)
+{
+    uint32_t pct = s->fx_mode == 1u ? s->group_pan_pct[g]
+                                   : s->group_vol_pct[g];
+    int32_t x = 2 + (int32_t)i * 79;
+    char v[8];
+    int32_t vw;
+
+    H->fill(x, 116, 77, 60, C_PANEL_DARK);
+    font_strip(x, 120, 77, &kr1_font_small, VOL_GROUP_NAME[g], C_DIM,
+               C_PANEL_DARK, 1);
+    if (s->fx_mode == 1u) {
+        if (pct == 50u) {
+            s_copy(v, "C");
+        } else {
+            v[0] = pct < 50u ? 'L' : 'R';
+            s_uint(v + 1, pct < 50u ? 50u - pct : pct - 50u);
+        }
+    } else {
+        s_uint(v, pct);
+    }
+    vw = font_text_w(&kr1_font_display, v);
+    font_strip(x + (77 - vw) / 2, 134, vw, &kr1_font_display, v, C_PRINT,
+               C_PANEL_DARK, 0);
+    H->fill(x + 4, 166, 65, 3, C_KEY);
+    H->fill(x + 4, 166, (int32_t)(65u * pct / 100u), 3, C_ROW_A);
+}
+
+static uint32_t mixer_cell_changed(const kr1_settings_t *s, uint32_t g)
+{
+    if (s->fx_mode == 1u)
+        return s->group_pan_pct[g] != c_gp[g];
+    return s->group_vol_pct[g] != c_gv[g];
+}
+
 /* The mixer pages replace the rhythm-key bed with the page/mode header and
  * the three knob values; the name, status line and beat lamps stay above. */
 static void draw_mixer(const kr1_settings_t *s, uint32_t page)
@@ -693,33 +731,8 @@ static void draw_mixer(const kr1_settings_t *s, uint32_t page)
     s_add(hdr, s->fx_mode == 1u ? " - INSTRUMENTS PAN"
                                : " - INSTRUMENTS VOLUME");
     text_strip_heavy(0, 94, 240, hdr, C_ROW_A, C_PANEL, 1);
-    for (i = 0u; i < 3u; i++) {
-        uint32_t g = base + i;
-        uint32_t pct = s->fx_mode == 1u ? s->group_pan_pct[g]
-                                       : s->group_vol_pct[g];
-        int32_t x = 2 + (int32_t)i * 79;
-        char v[8];
-        int32_t vw;
-
-        H->fill(x, 116, 77, 60, C_PANEL_DARK);
-        font_strip(x, 120, 77, &kr1_font_small, VOL_GROUP_NAME[g], C_DIM,
-                   C_PANEL_DARK, 1);
-        if (s->fx_mode == 1u) {
-            if (pct == 50u) {
-                s_copy(v, "C");
-            } else {
-                v[0] = pct < 50u ? 'L' : 'R';
-                s_uint(v + 1, pct < 50u ? 50u - pct : pct - 50u);
-            }
-        } else {
-            s_uint(v, pct);
-        }
-        vw = font_text_w(&kr1_font_display, v);
-        font_strip(x + (77 - vw) / 2, 134, vw, &kr1_font_display, v, C_PRINT,
-                   C_PANEL_DARK, 0);
-        H->fill(x + 4, 166, 65, 3, C_KEY);
-        H->fill(x + 4, 166, (int32_t)(65u * pct / 100u), 3, C_ROW_A);
-    }
+    for (i = 0u; i < 3u; i++)
+        draw_mixer_cell(s, base + i, i);
 }
 
 static void draw_idle_full(const kr1_settings_t *s, uint32_t page, uint32_t group,
@@ -770,11 +783,22 @@ static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
         if (running != c_running || tempo != c_tempo ||
             swing != c_swing || mode != c_mode || ext != c_ext)
             draw_status(s, running);
-        if (page != c_page || s->fx_mode != c_fx_mode || groups_changed(s)) {
+        if (page != c_page || s->fx_mode != c_fx_mode) {
             if (page != 0u)
                 draw_mixer(s, page);
             else
                 draw_keys(group, vi, buttons);
+        } else if (page != 0u) {
+            uint32_t base = page == 2u ? 3u : 0u;
+            uint32_t i;
+
+            for (i = 0u; i < 3u; i++) {
+                uint32_t g = base + i;
+                if (mixer_cell_changed(s, g))
+                    draw_mixer_cell(s, g, i);
+            }
+        } else if (groups_changed(s)) {
+            draw_keys(group, vi, buttons);
         }
         update_bottom(running, mode, lamps);
     }
@@ -1003,13 +1027,10 @@ static void draw_presets(const kr1_settings_t *s, const kr1_snapshot_t *snap,
 
 #define FOCUS_CX 120
 #define FOCUS_CY 130                           /* large knob centre, below the status line */
-#define FOCUS_CY_SMALL 114                     /* small knob centre */
 #define FOCUS_CANVAS_Y 74                      /* the knob art's 96-row canvas */
 #define FOCUS_R_LARGE 28
-#define FOCUS_R_SMALL 22
 
-static uint32_t c_focus, c_focus_group, c_focus_posx, c_focus_raw, c_focus_page,
-                c_focus_mode;
+static uint32_t c_focus, c_focus_posx, c_focus_raw;
 static uint16_t note_ram[KR_NOTE_STRAIGHT_W * KR_NOTE_STRAIGHT_H > KR_NOTE_SWUNG_W * KR_NOTE_SWUNG_H
                          ? KR_NOTE_STRAIGHT_W * KR_NOTE_STRAIGHT_H
                          : KR_NOTE_SWUNG_W * KR_NOTE_SWUNG_H];
@@ -1106,14 +1127,12 @@ static void erase_marker(int32_t cx, int32_t cy, int32_t r, uint32_t posx)
     H->fill(bx, by, bw, bh, C_KEY);
 }
 
-static void draw_knob(int32_t cx, int32_t cy, int32_t r, uint32_t large)
+static void draw_knob(int32_t cx, int32_t cy, int32_t r)
 {
-    uint32_t i, first, last;
+    uint32_t i;
     int32_t x0, y0, x1, y1;
 
-    first = large ? 1u : 0u;
-    last = large ? 9u : 10u;
-    for (i = first; i <= last; i++) {
+    for (i = 1u; i <= 9u; i++) {
         tick_pos(cx, cy, r + 4, i, &x0, &y0);
         tick_pos(cx, cy, r + 9, i, &x1, &y1);
         H->cv_line(x0, y0, x1, y1, C_DIM);
@@ -1121,7 +1140,7 @@ static void draw_knob(int32_t cx, int32_t cy, int32_t r, uint32_t large)
     cv_disc(cx, cy, r + 2, C_HILITE);
     cv_disc(cx, cy, r, C_KEY_EDGE);
     cv_disc(cx, cy, r - 3, C_KEY);
-    cv_disc(cx, cy, large ? 7 : 5, C_HILITE);
+    cv_disc(cx, cy, 7, C_HILITE);
 }
 
 static void blit_note(uint32_t swung, int32_t x, int32_t y)
@@ -1141,8 +1160,7 @@ static void blit_note(uint32_t swung, int32_t x, int32_t y)
 /* One scale label per tick position; NULL leaves the position unlabelled.
  * The end positions are labelled even on a large knob, whose end ticks are
  * omitted. */
-static const char *focus_label(uint32_t kind, uint32_t group, uint32_t fx,
-                               uint32_t i)
+static const char *focus_label(uint32_t kind, uint32_t i)
 {
     static const char *const DIGIT[10] = {
         "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"
@@ -1159,34 +1177,24 @@ static const char *focus_label(uint32_t kind, uint32_t group, uint32_t fx,
         if (i == 0u || i == 10u)
             return i == 0u ? "MIN" : "MAX";
         return 0;
-    case KR1_FOCUS_SWING:
-        return 0;                              /* note bitmaps at the ends */
-    case KR1_FOCUS_GROUP:
     default:
-        if (i == 0u || i == 10u) {
-            if (fx == 1u)
-                return i == 0u ? "L" : "R";
-            return i == 0u ? "0" : "MAX";
-        }
-        return 0;
+        return 0;                              /* swing uses note bitmaps */
     }
 }
 
 #ifdef KR1_TEST
-const char *kr1_focus_label(uint32_t kind, uint32_t group, uint32_t fx,
-                            uint32_t i)
+const char *kr1_focus_label(uint32_t kind, uint32_t i)
 {
-    return focus_label(kind, group, fx, i);
+    return focus_label(kind, i);
 }
 #endif
 
-static void draw_focus_labels(uint32_t kind, uint32_t group, uint32_t fx,
-                              int32_t cy, uint32_t r)
+static void draw_focus_labels(uint32_t kind, int32_t cy, uint32_t r)
 {
     uint32_t i;
 
     for (i = 0; i <= 10u; i++) {
-        const char *t = focus_label(kind, group, fx, i);
+        const char *t = focus_label(kind, i);
         int32_t x, y;
 
         tick_pos(FOCUS_CX, cy, (int32_t)r + 20, i, &x, &y);
@@ -1201,72 +1209,41 @@ static void draw_focus_labels(uint32_t kind, uint32_t group, uint32_t fx,
     }
 }
 
-static void draw_focus_value(uint32_t kind, const kr1_settings_t *s,
-                             uint32_t group)
+static void draw_focus_value(uint32_t kind, const kr1_settings_t *s)
 {
     char t[24];
-    uint32_t pct;
 
-    if (kind != KR1_FOCUS_GROUP) {
-        text_strip_heavy(0, 188, 240, kind == KR1_FOCUS_TEMPO ? "TEMPO"
-                                 : kind == KR1_FOCUS_SWING ? "SWING"
-                                                          : "MASTER",
-                         C_DIM, C_PANEL, 1);
-        if (kind == KR1_FOCUS_TEMPO) {
-            uint32_t tenths = kr1_tempo_tenths(s);
+    text_strip_heavy(0, 188, 240, kind == KR1_FOCUS_TEMPO ? "TEMPO"
+                             : kind == KR1_FOCUS_SWING ? "SWING"
+                                                      : "MASTER",
+                     C_DIM, C_PANEL, 1);
+    if (kind == KR1_FOCUS_TEMPO) {
+        uint32_t tenths = kr1_tempo_tenths(s);
 
-            if (tenths % 10u)
-                s_fixed1(t, tenths);
-            else
-                s_uint(t, tenths / 10u);
-            s_add(t, " BPM");
-        } else if (kind == KR1_FOCUS_SWING) {
-            s_uint(t, kr1_swing_display_pct(s->swing_pct));
-            s_add(t, "%");
-        } else {
-            s_fixed2(t, (uint32_t)kr1_master_q16(s->master_pct));
-        }
-        font_strip(0, 204, 240, &kr1_font_display, t, C_PRINT, C_PANEL, 1);
-        return;
-    }
-
-    if (group > 5u)
-        group = 0u;
-    pct = s->fx_mode == 1u ? s->group_pan_pct[group] : s->group_vol_pct[group];
-    if (s->fx_mode == 1u) {
-        if (pct == 50u) {
-            s_copy(t, "CENTER");
-        } else {
-            t[0] = pct < 50u ? 'L' : 'R';
-            s_uint(t + 1, pct < 50u ? 50u - pct : pct - 50u);
-        }
+        if (tenths % 10u)
+            s_fixed1(t, tenths);
+        else
+            s_uint(t, tenths / 10u);
+        s_add(t, " BPM");
+    } else if (kind == KR1_FOCUS_SWING) {
+        s_uint(t, kr1_swing_display_pct(s->swing_pct));
+        s_add(t, "%");
     } else {
-        s_uint(t, pct);
+        s_fixed2(t, (uint32_t)kr1_master_q16(s->master_pct));
     }
-    font_strip(0, 168, 240, &kr1_font_display, t, C_PRINT, C_PANEL, 1);
-    text_strip_heavy(0, 192, 240, s->fx_mode == 1u ? "INSTRUMENTS PAN"
-                                                  : "INSTRUMENTS VOLUME",
-                     C_ROW_A, C_PANEL, 1);
-    s_copy(t, VOL_GROUP_NAME[group]);
-    s_add(t, s->fx_mode == 1u ? " - PAN" : " - VOLUME");
-    text_strip(0, 212, 240, 0, t, C_DIM, C_PANEL, 1);
+    font_strip(0, 204, 240, &kr1_font_display, t, C_PRINT, C_PANEL, 1);
 }
 
 static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
-                       uint32_t page, uint32_t kind, uint32_t group,
-                       uint32_t full)
+                       uint32_t page, uint32_t kind, uint32_t full)
 {
     uint32_t running = snap->running ? 1u : 0u;
     uint32_t beat = running ? ((snap->step / 4u) & 7u) : 0xFFFFFFFFu;
-    uint32_t large = kind != KR1_FOCUS_GROUP;
-    int32_t r = large ? FOCUS_R_LARGE : FOCUS_R_SMALL;
-    int32_t cy = large ? FOCUS_CY : FOCUS_CY_SMALL;
+    int32_t r = FOCUS_R_LARGE;
+    int32_t cy = FOCUS_CY;
     uint32_t posx = 0u;
     uint32_t raw = 0u;
-    uint32_t pct;
 
-    if (group > 5u)
-        group = 0u;
     switch (kind) {
     case KR1_FOCUS_TEMPO: {
         /* The panel's reverse-log taper, close enough for the pointer: ten
@@ -1299,12 +1276,6 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
         raw = s->master_pct;
         posx = (uint32_t)s->master_pct * 10u * FOCUS_POS_SCALE / 100u;
         break;
-    case KR1_FOCUS_GROUP:
-        pct = s->fx_mode == 1u ? s->group_pan_pct[group]
-                               : s->group_vol_pct[group];
-        raw = pct;
-        posx = pct * 10u * FOCUS_POS_SCALE / 100u;
-        break;
     default:
         break;
     }
@@ -1312,17 +1283,16 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
         posx = 10u * FOCUS_POS_SCALE;
 
     if (full || !have_drawn || c_view != 3u || kind != c_focus ||
-        group != c_focus_group || page != c_focus_page ||
-        s->fx_mode != c_focus_mode || running != c_running ||
-        selected_group(s) != c_group || variation_index(s->rhythm) != c_var) {
+        running != c_running || selected_group(s) != c_group ||
+        variation_index(s->rhythm) != c_var) {
         paint_top(s, selected_group(s), variation_index(s->rhythm), running,
                   beat, full);
         H->cv_begin(240, 96, C_PANEL);
-        draw_knob(FOCUS_CX, cy - FOCUS_CANVAS_Y, r, large);
+        draw_knob(FOCUS_CX, cy - FOCUS_CANVAS_Y, r);
         H->cv_blit(0, FOCUS_CANVAS_Y);
         draw_marker(FOCUS_CX, cy, r, posx);
-        draw_focus_labels(kind, group, s->fx_mode, cy, (uint32_t)r);
-        draw_focus_value(kind, s, group);
+        draw_focus_labels(kind, cy, (uint32_t)r);
+        draw_focus_value(kind, s);
         have_drawn = 1u;
     } else {
         update_beat_lamps(running, beat);
@@ -1333,7 +1303,7 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
             draw_marker(FOCUS_CX, cy, r, posx);
         }
         if (raw != c_focus_raw)
-            draw_focus_value(kind, s, group);
+            draw_focus_value(kind, s);
         if (running != c_top_running || s->tempo_bpm != c_top_tempo ||
             s->swing_pct != c_top_swing || s->swing_mode != c_top_mode ||
             top_ext(s) != c_top_ext)
@@ -1344,11 +1314,8 @@ static void draw_focus(const kr1_settings_t *s, const kr1_snapshot_t *snap,
                  beat);
     c_view = 3u;
     c_focus = kind;
-    c_focus_group = group;
     c_focus_posx = posx;
     c_focus_raw = raw;
-    c_focus_page = page;
-    c_focus_mode = s->fx_mode;
     sync_common(s, selected_group(s), variation_index(s->rhythm), running, beat,
                 page);
 }
@@ -1472,8 +1439,7 @@ void kr1_display_draw(const kr1_settings_t *s, const kr1_snapshot_t *snap,
         draw_detail(s, snap, view->page, view->detail_group,
                     view->variation_buttons, full);
     else if (view->focus_kind != KR1_FOCUS_NONE)
-        draw_focus(s, snap, view->page, view->focus_kind,
-                   view->focus_group, full);
+        draw_focus(s, snap, view->page, view->focus_kind, full);
     else
         draw_idle(s, snap, view->page, view->variation_buttons, full);
     if (notice && (full || notice_changed || c_view != view_before))

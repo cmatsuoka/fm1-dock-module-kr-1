@@ -1231,24 +1231,16 @@ static void focus_draw(void)
 
 static void test_focus_view(void)
 {
-    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_TEMPO, 0u, 0u, 0u), "SLOW") == 0,
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_TEMPO, 0u), "SLOW") == 0,
           "tempo start label");
-    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_TEMPO, 0u, 0u, 10u), "FAST") == 0,
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_TEMPO, 10u), "FAST") == 0,
           "tempo end label");
-    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_MASTER, 0u, 0u, 0u), "MIN") == 0,
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_MASTER, 0u), "MIN") == 0,
           "master start label");
-    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_MASTER, 0u, 0u, 10u), "MAX") == 0,
+    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_MASTER, 10u), "MAX") == 0,
           "master end label");
-    CHECK(kr1_focus_label(KR1_FOCUS_SWING, 0u, 0u, 0u) == 0,
+    CHECK(kr1_focus_label(KR1_FOCUS_SWING, 0u) == 0,
           "swing has no text labels");
-    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_GROUP, 0u, 0u, 0u), "0") == 0,
-          "volume start label");
-    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_GROUP, 0u, 0u, 10u), "MAX") == 0,
-          "volume end label");
-    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_GROUP, 0u, 1u, 0u), "L") == 0,
-          "pan start label");
-    CHECK(strcmp(kr1_focus_label(KR1_FOCUS_GROUP, 0u, 1u, 10u), "R") == 0,
-          "pan end label");
 
     boot_idle();
 
@@ -1304,22 +1296,30 @@ static void test_focus_view(void)
     CHECK(text_has("MASTER"), "master caption");
 
     ui_button(HB_BTN_SEL);                     /* MAIN -> VOL 1 */
+    focus_draw();
+    CHECK(text_has("INSTRUMENTS VOLUME"), "volume mode header");
+
+    /* Group knobs update the mixer in place: turning two before a draw keeps
+     * the mixer view and repaints only the two columns. */
     ui_encoder(HB_ENC_KNOB1, 1);
+    ui_encoder(HB_ENC_KNOB2, 1);
     now_ms += 50u;
     focus_draw();
-    CHECK(line_slanted == 10u, "small knob drew %u slanted lines",
+    CHECK(line_slanted == 0u, "mixer knobs drew %u knob lines",
           (unsigned)line_slanted);
-    CHECK(text_has("INSTRUMENTS VOLUME"), "volume mode header");
-    CHECK(text_has(" - VOLUME"), "volume caption");
+    CHECK(!text_has(" - VOLUME"), "mixer knob opened the focus caption");
+    CHECK(pixel_count > 0u, "mixer columns were not updated");
 
     ui_button(HB_BTN_FX);                      /* VOLUME -> PAN */
+    focus_draw();
+    CHECK(text_has("INSTRUMENTS PAN"), "pan mode header");
+
     ui_encoder(HB_ENC_KNOB1, 1);
     now_ms += 50u;
     focus_draw();
-    CHECK(line_slanted == 10u, "pan knob drew %u slanted lines",
+    CHECK(line_slanted == 0u, "pan knob drew %u knob lines",
           (unsigned)line_slanted);
-    CHECK(text_has("INSTRUMENTS PAN"), "pan mode header");
-    CHECK(text_has(" - PAN"), "pan caption");
+    CHECK(!text_has(" - PAN"), "pan knob opened the focus caption");
     hb_module.release();
 }
 

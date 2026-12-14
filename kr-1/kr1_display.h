@@ -18,8 +18,7 @@ enum {
     KR1_FOCUS_NONE = 0,
     KR1_FOCUS_SWING,
     KR1_FOCUS_MASTER,
-    KR1_FOCUS_TEMPO,
-    KR1_FOCUS_GROUP                            /* one of the six group controls */
+    KR1_FOCUS_TEMPO
 };
 
 /* Transient screen state owned by the module's main loop: a held-key detail
@@ -32,7 +31,6 @@ typedef struct kr1_view {
     uint32_t presets_active;
     uint32_t presets_index;                     /* 0..47 */
     uint32_t focus_kind;                        /* KR1_FOCUS_* */
-    uint32_t focus_group;                       /* 0..5 when focus_kind is KR1_FOCUS_GROUP */
     uint32_t variation_buttons;                 /* latched A/B/C mask */
     uint32_t menu_active;                       /* the GLO global/MIDI menu is open */
     uint32_t menu_sel;                          /* 0 MIDI, 1 SYNC, 2 CHANNEL */
@@ -45,8 +43,7 @@ void kr1_display_draw(const kr1_settings_t *s, const kr1_snapshot_t *snap,
 
 #ifdef KR1_TEST
 /* Hook for the host-side display tests. */
-const char *kr1_focus_label(uint32_t kind, uint32_t group, uint32_t fx,
-                            uint32_t i);
+const char *kr1_focus_label(uint32_t kind, uint32_t i);
 #endif
 
 #endif /* KR1_DISPLAY_H */

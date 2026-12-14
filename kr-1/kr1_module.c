@@ -163,7 +163,6 @@ static uint8_t led_btn[14];
 /* Knob focus view: which knob was turned last and when, so it returns to the
  * idle screen on a timeout. The FX mode is persisted; the page is not. */
 static uint32_t focus_kind;
-static uint32_t focus_group;
 static uint32_t focus_t0;
 
 /* Tempo knob acceleration. A slow turn moves in tenths of a BPM, while a
@@ -247,10 +246,9 @@ static void post_select(void)
     post_select_mask(cur_variation());
 }
 
-static void focus_show(uint32_t kind, uint32_t group)
+static void focus_show(uint32_t kind)
 {
     focus_kind = kind;
-    focus_group = group;
     focus_t0 = H->ms();
     mark_dirty();
 }
@@ -742,7 +740,6 @@ static int init(const hb_host_t *h)
             led_btn[b] = 0xFFu;
     }
     focus_kind = KR1_FOCUS_NONE;
-    focus_group = 0u;
     focus_t0 = 0u;
     tempo_knob_ms = 0u;
     tempo_knob_have_ms = 0u;
@@ -753,7 +750,6 @@ static int init(const hb_host_t *h)
     ui_view.presets_active = 0u;
     ui_view.presets_index = 0u;
     ui_view.focus_kind = KR1_FOCUS_NONE;
-    ui_view.focus_group = 0u;
     {
         uint32_t g;
         for (g = 0u; g < 16u; g++)
@@ -1244,7 +1240,7 @@ static void ui(uint32_t ev, int32_t arg)
                 tenths = 380;
             else if (tenths > 3800)
                 tenths = 3800;
-            focus_show(KR1_FOCUS_TEMPO, 0u);
+            focus_show(KR1_FOCUS_TEMPO);
             if ((uint32_t)tenths != old_tenths) {
                 kr1_tempo_set_tenths(&set, (uint32_t)tenths);
                 kr1_request_post(KR1_REQ_TEMPO, set.tempo_bpm,
@@ -1266,7 +1262,7 @@ static void ui(uint32_t ev, int32_t arg)
                     v = 0;
                 else if (v > 100)
                     v = 100;
-                focus_show(KR1_FOCUS_SWING, 0u);
+                focus_show(KR1_FOCUS_SWING);
                 if ((uint8_t)v != set.swing_pct) {
                     set.swing_pct = (uint8_t)v;
                     kr1_request_post(KR1_REQ_SWING,
@@ -1279,7 +1275,7 @@ static void ui(uint32_t ev, int32_t arg)
                     v = 0;
                 else if (v > 100)
                     v = 100;
-                focus_show(KR1_FOCUS_MASTER, 0u);
+                focus_show(KR1_FOCUS_MASTER);
                 if ((uint8_t)v != set.master_pct) {
                     set.master_pct = (uint8_t)v;
                     kr1_request_post(KR1_REQ_MASTER, v, 0);
@@ -1298,7 +1294,14 @@ static void ui(uint32_t ev, int32_t arg)
                 v = 0;
             else if (v > 100)
                 v = 100;
-            focus_show(KR1_FOCUS_GROUP, g);
+            /* A mixer page shows the group values in place. Keep that view
+             * instead of opening the knob focus view, so turning several
+             * knobs at once updates each column instead of jumping between
+             * focus screens. */
+            if (focus_kind != KR1_FOCUS_NONE) {
+                focus_kind = KR1_FOCUS_NONE;
+                mark_dirty();
+            }
             if ((uint8_t)v != *val) {
                 *val = (uint8_t)v;
                 post_group_value(g);
@@ -1358,7 +1361,6 @@ static void draw(uint32_t full)
     ui_view.presets_active = presets_active;
     ui_view.presets_index = presets_index;
     ui_view.focus_kind = focus_kind;
-    ui_view.focus_group = focus_group;
     ui_view.variation_buttons = abc_latch;
     ui_view.menu_active = menu_active;
     ui_view.menu_sel = menu_sel;
