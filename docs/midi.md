@@ -90,17 +90,27 @@ Triggering the twelve voices from incoming notes is **disabled in the
 default build**, and we keep it disabled until sound generation is optimized
 enough to allow arbitrary instruments without going over the CPU budget.
 
-The reason is headroom. The render budget is 5.8 ms for a 256-frame block,
-and the engine already sits close to it: the worst scheduled rhythms brush
-the budget at high tempo, and several intro/fill figures cross 100% of it
-in `FM1_STRICT=1` measurement runs (see [performance.md](performance.md)). A
-triggered voice can arrive at an arbitrary point in the block, on top of a
-worst-case pattern, so with note triggering compiled in there is no way to
-promise the render stays inside the budget. When sound generation leaves
-enough headroom for the worst scheduled block plus any instrument, define
-`KR1_MIDI_IN` in the default build; until then it is a measurement or
-development-build option only. The `MIDI` and `SYNC` menu rows (clock and
-transport) are not affected by this and are always available.
+The reason is headroom. The render budget is 5.8 ms for a 256-frame block.
+On libkrypton `25c03f8` the worst scheduled rhythm is ROCK 9 at 61.1% and
+the worst intro/fill is MAMBO/RUMBA/BEGUINE at 70.5%, so the sequencer alone
+fits. A single simultaneous hit of all twelve voices reaches 93.2%, and
+retriggering that chord while the tails ring, as a played drum part does,
+reaches 98.3%; over ROCK 9 at 380 BPM it reaches 99.7%, which still fits.
+The difference over an intro/fill is mostly pan, not extra voices: any
+non-centered pan switches the mixer from the shared-coefficient centered
+path to the full stereo path, which costs about 5 points by itself. Over
+the worst panned intro/fill, even a single chord reaches 100.5% (group 4)
+and 100.1% (group 15), and the retriggered chord reaches 104.9% and 103.8%.
+Centered, the retriggered chord over the group 4 intro reaches 99.9%, so
+the voices themselves are not additive; the pan path is what breaks the
+budget. A triggered voice can also arrive at an arbitrary point in a block,
+so with note triggering compiled in there is no way to promise the render
+stays inside the budget.
+When sound generation leaves enough headroom for the worst scheduled block
+plus all twelve instruments, define `KR1_MIDI_IN` in the default build;
+until then it is a measurement or development-build option only. The `MIDI`
+and `SYNC` menu rows (clock and transport) are not affected by this and are
+always available. The numbers are in [performance.md](performance.md).
 
 When enabled:
 
