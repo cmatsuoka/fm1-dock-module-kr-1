@@ -678,10 +678,10 @@ static void update_bottom(uint32_t running, uint32_t mode, uint32_t lamps)
         draw_swing_switch(mode);
 }
 
-/* One mixer column: the group name, its value and the level bar. Turning a
- * group knob while the mixer is open repaints only the column it changed, so
- * several knobs moving at once stay stable instead of flickering. */
-static void draw_mixer_cell(const kr1_settings_t *s, uint32_t g, uint32_t i)
+/* The value text and level bar of one mixer column, drawn onto background
+ * that is already cleared. */
+static void draw_mixer_value_contents(const kr1_settings_t *s, uint32_t g,
+                                      uint32_t i)
 {
     uint32_t pct = s->fx_mode == 1u ? s->group_pan_pct[g]
                                    : s->group_vol_pct[g];
@@ -689,9 +689,6 @@ static void draw_mixer_cell(const kr1_settings_t *s, uint32_t g, uint32_t i)
     char v[8];
     int32_t vw;
 
-    H->fill(x, 116, 77, 60, C_PANEL_DARK);
-    font_strip(x, 120, 77, &kr1_font_small, VOL_GROUP_NAME[g], C_DIM,
-               C_PANEL_DARK, 1);
     if (s->fx_mode == 1u) {
         if (pct == 50u) {
             s_copy(v, "C");
@@ -707,6 +704,31 @@ static void draw_mixer_cell(const kr1_settings_t *s, uint32_t g, uint32_t i)
                C_PANEL_DARK, 0);
     H->fill(x + 4, 166, 65, 3, C_KEY);
     H->fill(x + 4, 166, (int32_t)(65u * pct / 100u), 3, C_ROW_A);
+}
+
+/* The value and the level bar of one mixer column, without the instrument
+ * name above them. Erasing from the value row down keeps the name in place
+ * when a group knob moves. */
+static void draw_mixer_value(const kr1_settings_t *s, uint32_t g, uint32_t i)
+{
+    int32_t x = 2 + (int32_t)i * 79;
+
+    H->fill(x, 134, 77, 35, C_PANEL_DARK);
+    draw_mixer_value_contents(s, g, i);
+}
+
+/* One full mixer column: the group name, its value and the level bar. Turning
+ * a group knob while the mixer is open repaints only the value and bar of the
+ * column it changed, so several knobs moving at once stay stable instead of
+ * flickering and the names are left untouched. */
+static void draw_mixer_cell(const kr1_settings_t *s, uint32_t g, uint32_t i)
+{
+    int32_t x = 2 + (int32_t)i * 79;
+
+    H->fill(x, 116, 77, 60, C_PANEL_DARK);
+    font_strip(x, 120, 77, &kr1_font_small, VOL_GROUP_NAME[g], C_DIM,
+               C_PANEL_DARK, 1);
+    draw_mixer_value_contents(s, g, i);
 }
 
 static uint32_t mixer_cell_changed(const kr1_settings_t *s, uint32_t g)
@@ -795,7 +817,7 @@ static void draw_idle(const kr1_settings_t *s, const kr1_snapshot_t *snap,
             for (i = 0u; i < 3u; i++) {
                 uint32_t g = base + i;
                 if (mixer_cell_changed(s, g))
-                    draw_mixer_cell(s, g, i);
+                    draw_mixer_value(s, g, i);
             }
         } else if (groups_changed(s)) {
             draw_keys(group, vi, buttons);
