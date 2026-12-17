@@ -1240,6 +1240,15 @@ static void ui(uint32_t ev, int32_t arg)
                 tenths = 380;
             else if (tenths > 3800)
                 tenths = 3800;
+            if (step >= 10u) {
+                /* A whole-BPM step should not carry the fraction left by a
+                 * fine turn along: snap to an integer in the direction of
+                 * the change. */
+                if (arg > 0)
+                    tenths = (tenths + 9) / 10 * 10;
+                else
+                    tenths = tenths / 10 * 10;
+            }
             focus_show(KR1_FOCUS_TEMPO);
             if ((uint32_t)tenths != old_tenths) {
                 kr1_tempo_set_tenths(&set, (uint32_t)tenths);

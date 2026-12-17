@@ -1265,19 +1265,27 @@ static void test_focus_view(void)
           "slow tempo after pointer update %u",
           (unsigned)kr1_test_tempo_tenths());
 
-    /* A fast turn moves in whole BPM instead of tenths. */
+    /* A fast turn moves in whole BPM instead of tenths, snapping the leftover
+     * fraction away in the direction of the change. */
     now_ms += 20u;
     ui_encoder(HB_ENC_KNOB4, 1);
     focus_draw();
-    CHECK(kr1_test_tempo_tenths() == 1222u, "fast tempo %u",
+    CHECK(kr1_test_tempo_tenths() == 1230u, "fast tempo %u",
           (unsigned)kr1_test_tempo_tenths());
-    CHECK(text_has("122 BPM"), "status line after tempo change");
+    CHECK(text_has("123 BPM"), "status line after tempo change");
 
     /* Reversing the knob always uses the fine step. */
     now_ms += 5u;
     ui_encoder(HB_ENC_KNOB4, -1);
     focus_draw();
-    CHECK(kr1_test_tempo_tenths() == 1221u, "reversed tempo %u",
+    CHECK(kr1_test_tempo_tenths() == 1229u, "reversed tempo %u",
+          (unsigned)kr1_test_tempo_tenths());
+
+    /* A fast decrease also lands on a whole BPM, rounding down. */
+    now_ms += 20u;
+    ui_encoder(HB_ENC_KNOB4, -1);
+    focus_draw();
+    CHECK(kr1_test_tempo_tenths() == 1200u, "fast decrease tempo %u",
           (unsigned)kr1_test_tempo_tenths());
 
     ui_encoder(HB_ENC_KNOB1, 1);

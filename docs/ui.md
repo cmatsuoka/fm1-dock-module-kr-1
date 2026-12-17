@@ -371,6 +371,9 @@ to move across the range:
 - Spinning it faster moves **5 BPM** per detent.
 - Reversing direction always uses the fine 0.1 BPM step, so an overshoot can
   be corrected precisely.
+- A step of a whole BPM or more drops any leftover fraction, rounding to an
+  integer in the direction of the turn, so a fast turn does not keep carrying
+  a decimal from an earlier fine adjustment. The 0.5 BPM step stays fractional.
 - The first detent after a pause, or a single isolated detent, uses the fine
   step. An encoder event that carries several detents scales the selected
   step by the click count.
