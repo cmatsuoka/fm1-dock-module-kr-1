@@ -8,8 +8,9 @@
 #include "kr1_font.h"
 #include "kr_notes.h"
 
-/* The GLOBAL menu's top line. Keep KR1_VERSION in step with module.cfg. */
-#define KR1_VERSION "1"
+/* The GLOBAL menu's top line. Keep KR1_VERSION in step with module.cfg; the
+ * module version is only metadata in the .dock header, not a compiler define. */
+#define KR1_VERSION "2"
 #define KR1_STR_(x) #x
 #define KR1_STR(x) KR1_STR_(x)
 #define KR1_KRYPTON_VERSION KR1_STR(KRYPTON_VERSION_MAJOR) "." \
